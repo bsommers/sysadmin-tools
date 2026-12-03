@@ -5,8 +5,9 @@ flowchart TD
         SRC --> COPY
     end
 
-    subgraph CLIS["7 Standalone Diagnostic & Guard CLIs"]
+    subgraph CLIS["8 Standalone Diagnostic & Guard CLIs"]
         INV["sys-investigate\n(CPU, Load, PSI, Disk, NVMe Thermal, Cgroup, --progress-check, --diagnose-pid, --diff-log)"]
+        CPUT["sys-cpu-triage\n(Grouped CPU Workloads, Turnover, Mount-Safe Log Growth, hwmon Temps, --no-file-stat)"]
         IOG["sys-io-guard\n(Per-Disk Flock, CARGO_BUILD_JOBS Cap, os.nice, Direct subprocess.run)"]
         MEM["sys-mem-watch\n(Two-Snapshot RSS, Swap, vmstat, PSI, oom_score)"]
         HOG["sys-disk-hogs\n(Iterative os.scandir, Hardlink Dedup, Single-FS, Regenerable vs .git)"]
@@ -16,6 +17,7 @@ flowchart TD
     end
 
     COPY --> INV
+    COPY --> CPUT
     COPY --> IOG
     COPY --> MEM
     COPY --> HOG
@@ -24,8 +26,8 @@ flowchart TD
     COPY --> SYSW
 
     subgraph KERNEL["Direct Kernel Pseudo-FS & System Data Sources"]
-        PROC["/proc\n(stat, loadavg, meminfo, vmstat, pressure/*, mounts, diskstats, net/*, pid/*)"]
-        SYS["/sys\n(block/dm-*/slaves, block/*/stat, nvme hwmon thermals, firmware, fs/cgroup)"]
+        PROC["/proc\n(stat, loadavg, meminfo, vmstat, pressure/*, mounts, diskstats, net/*, pid/{stat,io,fd})"]
+        SYS["/sys\n(block/dm-*/slaves, block/*/stat, nvme/cpu hwmon thermals, firmware, fs/cgroup)"]
         TMPFS["Lock Dir on tmpfs/root\n($XDG_RUNTIME_DIR/sys-io-guard or /tmp + .meta JSON)"]
         FSWALK["Target Filesystem Tree\n(os.scandir follow_symlinks=False, st_dev boundary, safe statvfs)"]
         LOGS["Crash, Boot & Journal Artifacts\n(/var/log/kern.log, syslog, pstore, /var/crash, kdump-tools, journal dirs/journalctl)"]
@@ -33,6 +35,8 @@ flowchart TD
 
     INV -->|"Hot-path direct read (--no-statvfs safe)"| PROC
     INV -->|"Disk & NVMe thermal read"| SYS
+    CPUT -->|"Two-snapshot grouped PID, turnover & mount-safe /proc/<pid>/fd"| PROC
+    CPUT -->|"CPU hwmon package/die temps"| SYS
     IOG -->|"Mount prefix resolution"| PROC
     IOG -->|"dm-* slave traversal"| SYS
     IOG -->|"fcntl.flock + holder .meta"| TMPFS
@@ -56,6 +60,7 @@ flowchart TD
     end
 
     INV --> OUT
+    CPUT --> OUT
     IOG --> OUT
     MEM --> OUT
     HOG --> OUT

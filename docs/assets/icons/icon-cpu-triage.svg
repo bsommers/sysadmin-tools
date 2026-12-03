@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="sys-cpu-triage icon">
+  <defs>
+    <pattern id="ic-cpu-triage-grid" width="16" height="16" patternUnits="userSpaceOnUse">
+      <path d="M 16 0 L 0 0 0 16" fill="none" stroke="#38bdf8" stroke-width="0.75" stroke-opacity="0.14"/>
+    </pattern>
+    <clipPath id="ic-cpu-triage-clip">
+      <rect x="4" y="4" width="56" height="56" rx="12"/>
+    </clipPath>
+    <filter id="ic-cpu-triage-glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="1.4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="12" fill="#070d1c"/>
+  <rect x="4" y="4" width="56" height="56" rx="12" fill="url(#ic-cpu-triage-grid)" clip-path="url(#ic-cpu-triage-clip)"/>
+  <rect x="4" y="4" width="56" height="56" rx="12" fill="none" stroke="#00e5ff" stroke-width="1.75"/>
+  <g fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 25 12 L 25 18 M 32 12 L 32 18 M 39 12 L 39 18" stroke="#38bdf8"/>
+    <path d="M 25 46 L 25 52 M 32 46 L 32 52 M 39 46 L 39 52" stroke="#38bdf8"/>
+    <path d="M 12 25 L 18 25 M 12 32 L 18 32 M 12 39 L 18 39" stroke="#38bdf8"/>
+    <path d="M 46 25 L 52 25 M 46 32 L 52 32 M 46 39 L 52 39" stroke="#38bdf8"/>
+    <rect x="18" y="18" width="28" height="28" rx="4" fill="#0b1428" stroke="#00e5ff"/>
+    <path d="M 22 25 L 22 22 L 25 22 M 39 22 L 42 22 L 42 25 M 22 39 L 22 42 L 25 42 M 39 42 L 42 42 L 42 39" stroke="#ffb800" stroke-width="1.6"/>
+    <rect x="25" y="31" width="3.5" height="8" rx="0.8" fill="#00ff9d" stroke="none" filter="url(#ic-cpu-triage-glow)"/>
+    <rect x="30.25" y="26" width="3.5" height="13" rx="0.8" fill="#00e5ff" stroke="none" filter="url(#ic-cpu-triage-glow)"/>
+    <rect x="35.5" y="28" width="3.5" height="11" rx="0.8" fill="#ffb800" stroke="none" filter="url(#ic-cpu-triage-glow)"/>
+  </g>
+</svg>

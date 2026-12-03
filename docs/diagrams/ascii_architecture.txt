@@ -13,20 +13,20 @@ Zero third-party dependencies | Python 3.10+ stdlib only | Direct /proc & /sys h
 |  +-----------------+ +-------------+ +---------------+ +---------------+ +-----------------+ |
 |  | sys-investigate | | sys-io-guard| | sys-mem-watch | | sys-disk-hogs | | sys-crash-triage| |
 |  +--------+--------+ +------+------+ +-------+-------+ +-------+-------+ +--------+--------+ |
-|  +-----------------+ +-------------------+                                                   |
-|  |  sys-net-watch  | | sys-systemd-watch |  (--diff-log offline JSONL trend diffing)         |
-|  +--------+--------+ +---------+---------+                                                   |
-|           |                    |                                                             |
+|  +-----------------+ +-------------------+ +----------------+                                |
+|  |  sys-net-watch  | | sys-systemd-watch | | sys-cpu-triage |  (--diff-log JSONL trend diff) |
+|  +--------+--------+ +---------+---------+ +-------+--------+                                |
+|           |                    |                   |                                         |
 |  $XDG_RUNTIME_DIR/sys-io-guard/ (tmpfs) or /tmp/  <-- advisory flock + .meta JSON            |
-+-----------|--------------------|-------------------------------------------------------------+
-            |                    |
-            v                    v
++-----------|--------------------|-------------------|-----------------------------------------+
+            |                    |                   |
+            v                    v                   v
 +----------------------------------------------------------------------------------------------+
 |  KERNEL PSEUDO-FS & SYSTEM LOGS (In-Memory / Root FS -- No Shelling Out on Hot Path)         |
 |  +----------------------------------+  +--------------------------------------------------+  |
 |  | /proc: stat, loadavg, meminfo,   |  | /sys: block/dm-*/slaves, block/*/stat,           |  |
-|  |   vmstat, pressure/*, mounts,    |  |   class/nvme/*/hwmon*/temp*_input, fs/cgroup v2  |  |
-|  |   net/{dev,tcp*,udp*,snmp,softnet}| |   firmware/dmi, kernel/pstore                    |  |
+|  |   vmstat, pressure/*, mounts,    |  |   class/{nvme,hwmon} temps, fs/cgroup v2,        |  |
+|  |   net/*, <pid>/{stat,io,fd}      |  |   firmware/dmi, kernel/pstore                    |  |
 |  +----------------------------------+  +--------------------------------------------------+  |
 |  +----------------------------------------------------------------------------------------+  |
 |  | Logs/Journals: /var/log/{kern.log,syslog}, /var/crash, pstore, kdump-tools,            |  |
@@ -37,6 +37,7 @@ Zero third-party dependencies | Python 3.10+ stdlib only | Direct /proc & /sys h
 +----------------------------------------------------------------------------------------------+
 |  SECONDARY NVMe (/datanapps) / HUNG FUSE / NFS MOUNTS  -- MAY BE 99%+ SATURATED OR STALLED   |
 |  * --no-statvfs skips blocking statvfs() syscalls on hung mounts (sys-investigate)           |
+|  * --no-file-stat skips log stat()/tail on hung mounts; mount-safe FDs (sys-cpu-triage)      |
 |  * sys-disk-hogs defaults to single-FS (st_dev) + follow_symlinks=False + safe statvfs       |
 |  * sys-io-guard serializes heavy jobs targeting /datanapps using tmpfs locks, never on disk  |
 +----------------------------------------------------------------------------------------------+
@@ -44,7 +45,7 @@ Zero third-party dependencies | Python 3.10+ stdlib only | Direct /proc & /sys h
 +----------------------------------------------------------------------------------------------+
 
 
-(b) TWO-SNAPSHOT DELTA SAMPLING PIPELINE (sys-investigate & sys-mem-watch)
+(b) TWO-SNAPSHOT DELTA SAMPLING PIPELINE (sys-investigate, sys-mem-watch & sys-cpu-triage)
 ------------------------------------------------------------------------------------------------
 
   [CLI Invocation]
@@ -52,23 +53,23 @@ Zero third-party dependencies | Python 3.10+ stdlib only | Direct /proc & /sys h
         v
   +-----------------------------+     t0 = time.monotonic()
   |  Snapshot T0 (Baseline)     | --> Read /proc/stat, /proc/vmstat, /proc/pressure/*,
-  |  (Pure /proc & /sys reads)  |     /proc/diskstats, /proc/<pid>/{stat,io,smaps_rollup}
+  |  (Pure /proc & /sys reads)  |     /proc/diskstats, /proc/<pid>/{stat,io,smaps_rollup,fd}
   +--------------+--------------+
                  |
                  v
   +-----------------------------+     Wait window (--interval, default 1.0s - 2.0s)
-  |  Monotonic Sleep Window     |     Optional --diagnose-pid PID / --progress-check loop
+  |  Monotonic Sleep Window     |     Optional --diagnose-pid / --progress-check / --watch
   +--------------+--------------+
                  |
                  v
   +-----------------------------+     t1 = time.monotonic()  ;  dt = max(t1 - t0, eps)
-  |  Snapshot T1 (Current)      | --> Re-read identical /proc & /sys counters
+  |  Snapshot T1 (Current)      | --> Re-read identical /proc & /sys counters + hwmon CPU temps
   +--------------+--------------+
                  |
                  v
   +-----------------------------+     Compute deltas: dCPU%, dIOWait%, dPSI, dDiskUtil%,
-  |  Delta & Rate Normalizer    |     dRSS_MB/s, dSwapIn/Out, dRead/Write bytes, dVol/InvolCS
-  |  (Overflow/PID-reuse safe)  |     Verify PID starttime match before diffing per-PID stats
+  |  Delta & Rate Normalizer    |     dRSS_MB/s, dRead/Write, dLogBytes (mount-safe fd stat),
+  |  (Overflow/PID-reuse safe)  |     PID turnover + normalized workload grouping (sys-cpu-triage)
   +--------------+--------------+
                  |
                  v
@@ -76,6 +77,8 @@ Zero third-party dependencies | Python 3.10+ stdlib only | Direct /proc & /sys h
   |  Verdict Classifier                                     |
   |  * sys-investigate -> Bottleneck + Productivity state   |
   |  * sys-mem-watch   -> HEALTHY .. OOM_IMMINENT verdict   |
+  |  * sys-cpu-triage  -> Group YES/LIKELY/SUSPICIOUS/      |
+  |                       THRASHING/STALLED + overall       |
   +--------------+-------------------------+----------------+
                  |                         |
                  v                         v

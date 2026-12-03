@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 520" width="1120" height="520" role="img" aria-label="sysadmin-tools architecture overview">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 570" width="1120" height="570" role="img" aria-label="sysadmin-tools architecture overview">
   <defs>
     <linearGradient id="arch-bg" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#04070f"/>
@@ -44,15 +44,15 @@
       </feMerge>
     </filter>
   </defs>
-  <rect width="1120" height="520" fill="url(#arch-bg)"/>
-  <rect width="1120" height="520" fill="url(#arch-grid-major)"/>
-  <rect width="1120" height="520" fill="url(#arch-core-glow)"/>
-  <rect x="10" y="10" width="1100" height="500" rx="12" fill="none" stroke="#00e5ff" stroke-width="1.5" stroke-opacity="0.45"/>
+  <rect width="1120" height="570" fill="url(#arch-bg)"/>
+  <rect width="1120" height="570" fill="url(#arch-grid-major)"/>
+  <rect width="1120" height="570" fill="url(#arch-core-glow)"/>
+  <rect x="10" y="10" width="1100" height="550" rx="12" fill="none" stroke="#00e5ff" stroke-width="1.5" stroke-opacity="0.45"/>
   <g fill="none" stroke="#00e5ff" stroke-width="2.0" stroke-linecap="square">
     <path d="M 10.0 28.0 L 10.0 10.0 L 28.0 10.0"/>
     <path d="M 1092.0 10.0 L 1110.0 10.0 L 1110.0 28.0"/>
-    <path d="M 10.0 492.0 L 10.0 510.0 L 28.0 510.0"/>
-    <path d="M 1092.0 510.0 L 1110.0 510.0 L 1110.0 492.0"/>
+    <path d="M 10.0 542.0 L 10.0 560.0 L 28.0 560.0"/>
+    <path d="M 1092.0 560.0 L 1110.0 560.0 L 1110.0 542.0"/>
   </g>
 
   <!-- Header -->
@@ -63,7 +63,7 @@
 
   <!-- Column 1: Root-NVMe CLIs -->
   <g>
-    <rect x="28" y="76" width="304" height="420" rx="10" fill="#0b1428" fill-opacity="0.92" stroke="#00e5ff" stroke-width="1.5"/>
+    <rect x="28" y="76" width="304" height="470" rx="10" fill="#0b1428" fill-opacity="0.92" stroke="#00e5ff" stroke-width="1.5"/>
     <path d="M 28 86 Q 28 76 38 76 L 322 76 Q 332 76 332 86 L 332 108 L 28 108 Z" fill="#0284c7" fill-opacity="0.22"/>
     <line x1="28" y1="108" x2="332" y2="108" stroke="#00e5ff" stroke-width="1" stroke-opacity="0.5"/>
     <text x="42" y="96" fill="#00e5ff" font-family="'Cascadia Code', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" letter-spacing="0.8">01 · ROOT-NVME CLIs (~/.local/bin/)</text>
@@ -96,6 +96,10 @@
     <circle cx="56" cy="448" r="3.5" fill="#38bdf8"/>
     <text x="68" y="452" fill="#f0f6fc" font-family="'Cascadia Code', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="700">sys-systemd-watch</text>
     <text x="54" y="468" fill="#94a3b8" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.2">Cgroup v2 pressure &amp; churn</text>
+    <rect x="42" y="484" width="276" height="42" rx="7" fill="#050b18" stroke="#ffb800" stroke-width="1.2" stroke-opacity="0.75"/>
+    <circle cx="56" cy="498" r="3.5" fill="#ffb800"/>
+    <text x="68" y="502" fill="#f0f6fc" font-family="'Cascadia Code', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="700">sys-cpu-triage</text>
+    <text x="54" y="518" fill="#94a3b8" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.2">Grouped CPU &amp; batch productivity</text>
   </g>
 
   <!-- Column 1 -> 2 connectors -->
@@ -114,11 +118,13 @@
     <polygon points="365,400.5 374,405 365,409.5" fill="#00e5ff"/>
     <line x1="332" y1="455" x2="365" y2="455" stroke="#00e5ff" stroke-width="1.8" stroke-opacity="0.85"/>
     <polygon points="365,450.5 374,455 365,459.5" fill="#00e5ff"/>
+    <line x1="332" y1="505" x2="365" y2="505" stroke="#00e5ff" stroke-width="1.8" stroke-opacity="0.85"/>
+    <polygon points="365,500.5 374,505 365,509.5" fill="#00e5ff"/>
   </g>
 
   <!-- Column 2: Kernel Boundary -->
   <g>
-    <rect x="374" y="76" width="372" height="420" rx="10" fill="#0b1428" fill-opacity="0.92" stroke="#00e5ff" stroke-width="1.5"/>
+    <rect x="374" y="76" width="372" height="470" rx="10" fill="#0b1428" fill-opacity="0.92" stroke="#00e5ff" stroke-width="1.5"/>
     <path d="M 374 86 Q 374 76 384 76 L 736 76 Q 746 76 746 86 L 746 108 L 374 108 Z" fill="#0284c7" fill-opacity="0.22"/>
     <line x1="374" y1="108" x2="746" y2="108" stroke="#00e5ff" stroke-width="1" stroke-opacity="0.5"/>
     <text x="388" y="96" fill="#00e5ff" font-family="'Cascadia Code', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" letter-spacing="0.8">02 · ZERO-SUBPROCESS KERNEL BOUNDARY</text>
@@ -151,6 +157,10 @@
     <rect x="388" y="442" width="3.5" height="26" rx="1.5" fill="#38bdf8"/>
     <text x="403" y="452" fill="#5eead4" font-family="'Cascadia Code', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" font-weight="700">/sys/fs/cgroup + journal</text>
     <text x="403" y="468" fill="#94a3b8" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.2">cgroup v2 pressure, churn, bursts</text>
+    <rect x="388" y="484" width="344" height="42" rx="7" fill="#050b18" stroke="#ffb800" stroke-width="1.2" stroke-opacity="0.75"/>
+    <rect x="388" y="492" width="3.5" height="26" rx="1.5" fill="#ffb800"/>
+    <text x="403" y="502" fill="#5eead4" font-family="'Cascadia Code', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" font-weight="700">/proc/&lt;pid&gt;/fd + hwmon</text>
+    <text x="403" y="518" fill="#94a3b8" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.2">Mount-safe log growth &amp; CPU temps</text>
   </g>
 
   <!-- Column 2 -> 3 connectors -->
@@ -163,7 +173,7 @@
 
   <!-- Column 3: Deterministic Outputs & Exit Codes -->
   <g>
-    <rect x="788" y="76" width="304" height="420" rx="10" fill="#0b1428" fill-opacity="0.92" stroke="#00e5ff" stroke-width="1.5"/>
+    <rect x="788" y="76" width="304" height="470" rx="10" fill="#0b1428" fill-opacity="0.92" stroke="#00e5ff" stroke-width="1.5"/>
     <path d="M 788 86 Q 788 76 798 76 L 1082 76 Q 1092 76 1092 86 L 1092 108 L 788 108 Z" fill="#0284c7" fill-opacity="0.22"/>
     <line x1="788" y1="108" x2="1092" y2="108" stroke="#00e5ff" stroke-width="1" stroke-opacity="0.5"/>
     <text x="802" y="96" fill="#00e5ff" font-family="'Cascadia Code', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" letter-spacing="0.8">03 · OUTPUTS &amp; EXIT CONTRACT</text>

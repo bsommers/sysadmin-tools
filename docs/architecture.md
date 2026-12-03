@@ -18,6 +18,7 @@ flowchart TD
         SCT["sys-crash-triage"]
         SNW["sys-net-watch"]
         SSW["sys-systemd-watch"]
+        SCT2["sys-cpu-triage"]
     end
 
     subgraph KernelFS["Kernel Virtual Filesystems (Zero Disk I/O)"]
@@ -47,6 +48,9 @@ flowchart TD
     SSW --> PROC
     SSW --> SYS
     SSW --> LOGS
+    SCT2 --> PROC
+    SCT2 --> SYS
+    SCT2 --> WORK
     SIG --> PROC
     SIG --> SYS
     SIG --> FLOCK
@@ -63,6 +67,7 @@ flowchart TD
     SIG --> OUT
     SNW --> OUT
     SSW --> OUT
+    SCT2 --> OUT
     SI --> JSONL
     SMW --> JSONL
     SCT --> JSONL
@@ -79,12 +84,12 @@ A defining architectural constraint of `sysadmin-tools` is **isolation from degr
 
 ## 3. Two-Snapshot Delta Pipeline
 
-`sys-investigate` and `sys-mem-watch` avoid point-in-time averages by capturing two snapshots separated by `--interval` seconds measured with `time.monotonic()`:
+`sys-investigate`, `sys-mem-watch`, and `sys-cpu-triage` avoid point-in-time averages by capturing two snapshots separated by `--interval` seconds measured with `time.monotonic()`:
 
 ```mermaid
 sequenceDiagram
     participant Op as Operator / Timer
-    participant CLI as sys-investigate / sys-mem-watch
+    participant CLI as sys-investigate / sys-mem-watch / sys-cpu-triage
     participant Proc as /proc & /sys
     participant Clf as Deterministic Classifier
 
@@ -148,6 +153,11 @@ sequenceDiagram
 ### 4.7 `sys-systemd-watch` (`src/sysadmin_tools/sys_systemd_watch.py`)
 - **Telemetry sources:** `/sys/fs/cgroup` v2 (`memory.*`, `cpu.*`, `io.*`, `pids.*`, `cgroup.procs`), `/proc` (`uptime`, `<pid>/{stat,cgroup}`), and `/run/log/journal` + `/var/log/journal` metadata (`os.scandir()`).
 - **Unit & churn engine:** Iteratively discovers `*.service`, `*.scope`, and `*.slice` directories (filtered via `--unit`), measures multi-snapshot memory OOM/PSI, CFS CPU throttling (`throttled_usec` / `nr_throttled`), I/O MB/s + PSI, process `D`/`Z` states, service crash-loop PID turnover (`full_pid_replacements` or rapid `+added/-exited`), and journal directory byte-growth bursts with zero `systemctl` or `journalctl` subprocesses.
+
+### 4.8 `sys-cpu-triage` (`src/sysadmin_tools/sys_cpu_triage.py`)
+- **Telemetry sources:** `/proc/stat`, `/proc/loadavg`, `/proc/uptime`, `/proc/pressure/{cpu,io,memory}`, `/proc/meminfo`, `/proc/vmstat`, `/proc/diskstats`, `/proc/mounts`, `/proc/<pid>/{stat,cmdline,statm,oom_score,io,task/*/stat,task/*/wchan,fd/{0,1,2}}`, `/sys/class/drm/card*/device/gpu_busy_percent`, `/sys/class/nvme/nvme*/hwmon*/temp1_input`, `/sys/class/hwmon/hwmon*` (`k10temp`, `coretemp`, `zenpower`, `cpu_thermal`, `acpitz`) with fallback to `/sys/class/thermal/thermal_zone*`.
+- **Workload grouping & launcher detection:** Normalizes interpreters (`python*`, `node`, `bun`, `deno`, `ruby`, `perl`, `php`, `bash`, `sh`, `zsh`) by script/`-m`/`-c`/`-e` (`normalize_workload_key`, `short_script_label`) and walks parent ancestry up to 6 hops (`detect_launcher`) to group sibling workers under `xargs -P N` (counting task file lines up to 5 MiB), `parallel -j N`, `make`/`ninja`/`cargo`/`pytest`, while detecting parent `cursor-agent`/`claude`.
+- **Bounded mount-safe evidence inspection:** `inspect_group_evidence` resolves `fd/0,1,2` on up to 16 members per group (gated by `is_safe_local_path`, disabled via `--no-file-stat`), reads a trailing 1 KiB tail line (`<=48` chars), and caps parent log directory scans at 2000 entries.
 
 ## 5. Deterministic Verdict Rules
 
@@ -228,6 +238,23 @@ All classifiers enforce a strict invariant: whenever `is_issue` is `True`, at le
 | 5 | `JOURNAL_BURST` | `True` | Journal directory growth `>= 1.0 MiB/s` AND `>= 512 KiB` in window |
 | 6 | `HEALTHY` | `False` | None of the above |
 
+### 5.8 `sys-cpu-triage` (Per-Workload & Overall Verdict)
+
+**Per-Workload Status (Priority Order):**
+
+| Priority | Status | `is_issue` | Trigger Rule |
+| --- | --- | --- | --- |
+| 1 | `STALLED` | `True` | `d_threads >= max(4, count)` & `io_mbs < 1.0` & `turnover == 0` |
+| 2 | `THRASHING` | `True` | (`d_threads >= 4` or `balance_dirty_pages` in `d_wchans`) & (`max_disk_util >= 85%` or `dirty_gib >= 2.0`) |
+| 3 | `YES` | `False` | `turnover > 0` or `grew_in_window > 0` or `recently_modified_60s > 0` or (`io_mbs >= 0.5` & `d_threads < 4`) or active multi-worker compute batch (`count >= 2`, `sys_ratio < 0.5`, `d_threads == 0`, (`regular_log_files > 0` or (`oldest_elapsed_sec < 3600` & not `has_tty`))) |
+| 4 | `SUSPICIOUS` | `True` | `count <= 2`, `oldest_elapsed_sec >= 600`, `cpu_pct_max >= 35%`, `io_mbs < 0.05`, no log growth/recent write/turnover, not TTY+descendants, AND any of: (a) `rss_max >= 1024 MiB` & (`rss_delta >= 10 MiB` or `oom_score >= 500` or `all_sockets_or_pipes`), (b) `cpu_pct_max >= 90%` & `wchar_mbs < 0.1` & `regular_log_files == 0`, (c) `sys_ratio >= 0.65` & `cpu_pct_max >= 50%` |
+| 5 | `LIKELY` | `False` | Active userspace compute or interactive TTY session with descendants without red flags |
+
+**Overall Verdict (`classify_overall_verdict`):**
+- `bottleneck`: `IO_WAIT_SATURATION`, `MEMORY_PRESSURE`, `CPU_COMPUTE_BOUND`, `HEALTHY_IDLE`
+- `productivity`: `THRASHING`, `STALLED`, `SUSPICIOUS_ACTIVITY`, `PRODUCTIVE_WITH_ISSUES`, `HEALTHY_IDLE`, `PRODUCTIVE_COMPUTE`
+- `oversubscribed`: boolean flag indicating CPU/worker oversubscription
+
 ## 6. JSON & JSONL Schema Conventions
 
 All JSON-capable CLIs emit deterministic output (`json.dumps(..., sort_keys=True)`) with ISO-8601 local timestamps (`timestamp`) and rounded numeric metrics. `--append-log PATH` writes one compact JSON line per sample (`separators=(",", ":")` on `sys-investigate`/`sys-mem-watch`, single-line JSON on `sys-crash-triage`) and creates parent directories automatically.
@@ -244,6 +271,7 @@ All JSON-capable CLIs emit deterministic output (`json.dumps(..., sort_keys=True
 | `sys-crash-triage` | `boots_history`, `crash_capture`, `hardware_reset`, `manual_steps`, `nul_log_scans`, `previous_boot_tail`, `signatures`, `system`, `target_boot_index`, `timestamp`, `transition`, `unclean_evidence`, `verdict`, `warnings` |
 | `sys-net-watch` | `iface_filter`, `interfaces`, `interfaces_summary`, `sample_sec`, `samples`, `snmp`, `sockets`, `softnet`, `timestamp`, `verdict`, `version` |
 | `sys-systemd-watch` | `cgroup_root`, `journal`, `problem_units`, `sample_sec`, `samples`, `summary`, `timestamp`, `top_cpu`, `top_io`, `top_memory`, `top_slices`, `unit_filter`, `verdict`, `version` |
+| `sys-cpu-triage` | `cpu_pct`, `cpu_temps`, `disks`, `gpus`, `load`, `memory`, `nvme_max_temp_c`, `psi`, `sample_sec`, `timestamp`, `turnover`, `verdict`, `version`, `workloads` |
 
 ---
 

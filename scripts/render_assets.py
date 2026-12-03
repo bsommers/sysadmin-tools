@@ -5,8 +5,8 @@ Stdlib-only. Generates:
   - docs/assets/logo.svg + docs/assets/logo.png (1200x360 wide hero banner)
   - assets/logo.svg + assets/logo.png (512x512 square repo/app icon)
   - docs/assets/icon.svg (exact copy of assets/logo.svg)
-  - docs/assets/icons/icon-{investigate,io-guard,mem-watch,disk-hogs,crash-triage,net-watch,systemd-watch}.svg (64x64)
-  - docs/assets/examples/architecture-overview.svg (1120x520)
+  - docs/assets/icons/icon-{investigate,io-guard,mem-watch,disk-hogs,crash-triage,net-watch,systemd-watch,cpu-triage}.svg (64x64)
+  - docs/assets/examples/architecture-overview.svg (1120x570)
   - docs/assets/examples/incident-triage-workflow.svg (1120x440)
 """
 
@@ -206,10 +206,10 @@ def render_hero_banner() -> str:
     )
 
     pills = [
-        (366, 172, "7 STANDALONE CLIs", CYAN),
+        (366, 172, "8 STANDALONE CLIs", CYAN),
         (552, 178, "PURE /proc + /sys", SKY),
         (744, 178, "ZERO RUNTIME DEPS", EMERALD),
-        (936, 218, "v0.5.0 · 166 TESTS PASS", EMERALD),
+        (936, 218, "v0.5.0 · 179 TESTS PASS", EMERALD),
     ]
     pill_svg = []
     for px, pw, label, accent in pills:
@@ -263,7 +263,7 @@ def render_hero_banner() -> str:
 
 {chr(10).join(pill_svg)}
 
-  <text x="366" y="318" fill="{TEXT_MUTED}" font-family="{FONT_MONO}" font-size="10.5" letter-spacing="0.2">sys-investigate  ·  sys-io-guard  ·  sys-mem-watch  ·  sys-disk-hogs  ·  sys-crash-triage  ·  sys-net-watch  ·  sys-systemd-watch</text>
+  <text x="366" y="318" fill="{TEXT_MUTED}" font-family="{FONT_MONO}" font-size="9.2" letter-spacing="0">sys-investigate · sys-cpu-triage · sys-io-guard · sys-mem-watch · sys-disk-hogs · sys-crash-triage · sys-net-watch · sys-systemd-watch</text>
 </svg>
 """
 
@@ -364,6 +364,19 @@ def render_tool_icons() -> dict[str, str]:
     <rect x="14.5" y="48.5" width="24" height="2" rx="1" fill="{AMBER}" stroke="none" filter="url(#ic-systemd-watch-glow)"/>
   </g>"""
 
+    # 8. icon-cpu-triage: CPU package pins + die reticle + workload productivity bars (#00e5ff + #00ff9d + #ffb800)
+    cpu_triage = f"""  <g fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 25 12 L 25 18 M 32 12 L 32 18 M 39 12 L 39 18" stroke="{SKY}"/>
+    <path d="M 25 46 L 25 52 M 32 46 L 32 52 M 39 46 L 39 52" stroke="{SKY}"/>
+    <path d="M 12 25 L 18 25 M 12 32 L 18 32 M 12 39 L 18 39" stroke="{SKY}"/>
+    <path d="M 46 25 L 52 25 M 46 32 L 52 32 M 46 39 L 52 39" stroke="{SKY}"/>
+    <rect x="18" y="18" width="28" height="28" rx="4" fill="{PANEL_FILL}" stroke="{CYAN}"/>
+    <path d="M 22 25 L 22 22 L 25 22 M 39 22 L 42 22 L 42 25 M 22 39 L 22 42 L 25 42 M 39 42 L 42 42 L 42 39" stroke="{AMBER}" stroke-width="1.6"/>
+    <rect x="25" y="31" width="3.5" height="8" rx="0.8" fill="{EMERALD}" stroke="none" filter="url(#ic-cpu-triage-glow)"/>
+    <rect x="30.25" y="26" width="3.5" height="13" rx="0.8" fill="{CYAN}" stroke="none" filter="url(#ic-cpu-triage-glow)"/>
+    <rect x="35.5" y="28" width="3.5" height="11" rx="0.8" fill="{AMBER}" stroke="none" filter="url(#ic-cpu-triage-glow)"/>
+  </g>"""
+
     return {
         "icon-investigate.svg": render_tool_icon("investigate", "sys-investigate icon", investigate),
         "icon-io-guard.svg": render_tool_icon("io-guard", "sys-io-guard icon", io_guard),
@@ -372,11 +385,12 @@ def render_tool_icons() -> dict[str, str]:
         "icon-crash-triage.svg": render_tool_icon("crash-triage", "sys-crash-triage icon", crash_triage),
         "icon-net-watch.svg": render_tool_icon("net-watch", "sys-net-watch icon", net_watch),
         "icon-systemd-watch.svg": render_tool_icon("systemd-watch", "sys-systemd-watch icon", systemd_watch),
+        "icon-cpu-triage.svg": render_tool_icon("cpu-triage", "sys-cpu-triage icon", cpu_triage),
     }
 
 
 def render_architecture_overview() -> str:
-    """1120x520 3-column HUD architecture diagram."""
+    """1120x570 3-column HUD architecture diagram."""
     cli_items = [
         ("sys-investigate", "Stall, I/O, PSI, GPU, PID, diff", EMERALD),
         ("sys-io-guard", "Per-disk flock & build job cap", SKY),
@@ -385,6 +399,7 @@ def render_architecture_overview() -> str:
         ("sys-crash-triage", "Reboot, panic, MCE & GPU logs", MAGENTA),
         ("sys-net-watch", "NIC, TCP/UDP, SNMP & softnet", CYAN),
         ("sys-systemd-watch", "Cgroup v2 pressure & churn", SKY),
+        ("sys-cpu-triage", "Grouped CPU & batch productivity", AMBER),
     ]
     kernel_items = [
         ("/proc/* + PSI", "stat, diskstats, meminfo, pressure/{io,mem}", CYAN),
@@ -394,6 +409,7 @@ def render_architecture_overview() -> str:
         ("Bounded journalctl / pstore", "Cold-path kdump & crash logs w/ timeout", MAGENTA),
         ("/proc/net/*", "dev, tcp/6, udp/6, snmp, softnet_stat", CYAN),
         ("/sys/fs/cgroup + journal", "cgroup v2 pressure, churn, bursts", SKY),
+        ("/proc/<pid>/fd + hwmon", "Mount-safe log growth & CPU temps", AMBER),
     ]
     output_items = [
         ("Text", "Color-free terminal summary", CYAN),
@@ -451,7 +467,7 @@ def render_architecture_overview() -> str:
     arrows_12 = "\n".join(
         f'    <line x1="332" y1="{y}" x2="365" y2="{y}" stroke="{CYAN}" stroke-width="1.8" stroke-opacity="0.85"/>\n'
         f'    <polygon points="365,{y - 4.5} 374,{y} 365,{y + 4.5}" fill="{CYAN}"/>'
-        for y in (155 + idx * 50 for idx in range(7))
+        for y in (155 + idx * 50 for idx in range(8))
     )
     arrows_23 = "\n".join(
         f'    <line x1="746" y1="{y}" x2="779" y2="{y}" stroke="{CYAN}" stroke-width="1.8" stroke-opacity="0.85"/>\n'
@@ -459,13 +475,13 @@ def render_architecture_overview() -> str:
         for y in (218, 384)
     )
 
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 520" width="1120" height="520" role="img" aria-label="sysadmin-tools architecture overview">
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 570" width="1120" height="570" role="img" aria-label="sysadmin-tools architecture overview">
 {neon_defs("arch", glow_cx="50%", glow_cy="48%", glow_r="56%")}
-  <rect width="1120" height="520" fill="url(#arch-bg)"/>
-  <rect width="1120" height="520" fill="url(#arch-grid-major)"/>
-  <rect width="1120" height="520" fill="url(#arch-core-glow)"/>
-  <rect x="10" y="10" width="1100" height="500" rx="12" fill="none" stroke="{CYAN}" stroke-width="1.5" stroke-opacity="0.45"/>
-{hud_corners(10, 10, 1100, 500, arm=18, color=CYAN, sw=2.0)}
+  <rect width="1120" height="570" fill="url(#arch-bg)"/>
+  <rect width="1120" height="570" fill="url(#arch-grid-major)"/>
+  <rect width="1120" height="570" fill="url(#arch-core-glow)"/>
+  <rect x="10" y="10" width="1100" height="550" rx="12" fill="none" stroke="{CYAN}" stroke-width="1.5" stroke-opacity="0.45"/>
+{hud_corners(10, 10, 1100, 550, arm=18, color=CYAN, sw=2.0)}
 
   <!-- Header -->
   <circle cx="34" cy="37" r="4.5" fill="{EMERALD}" filter="url(#arch-glow-soft)"/>
@@ -475,7 +491,7 @@ def render_architecture_overview() -> str:
 
   <!-- Column 1: Root-NVMe CLIs -->
   <g>
-    <rect x="28" y="76" width="304" height="420" rx="10" fill="{PANEL_FILL}" fill-opacity="0.92" stroke="{CYAN}" stroke-width="1.5"/>
+    <rect x="28" y="76" width="304" height="470" rx="10" fill="{PANEL_FILL}" fill-opacity="0.92" stroke="{CYAN}" stroke-width="1.5"/>
     <path d="M 28 86 Q 28 76 38 76 L 322 76 Q 332 76 332 86 L 332 108 L 28 108 Z" fill="{PLASMA}" fill-opacity="0.22"/>
     <line x1="28" y1="108" x2="332" y2="108" stroke="{CYAN}" stroke-width="1" stroke-opacity="0.5"/>
     <text x="42" y="96" fill="{CYAN}" font-family="{FONT_MONO}" font-size="12" font-weight="700" letter-spacing="0.8">01 · ROOT-NVME CLIs (~/.local/bin/)</text>
@@ -490,7 +506,7 @@ def render_architecture_overview() -> str:
 
   <!-- Column 2: Kernel Boundary -->
   <g>
-    <rect x="374" y="76" width="372" height="420" rx="10" fill="{PANEL_FILL}" fill-opacity="0.92" stroke="{CYAN}" stroke-width="1.5"/>
+    <rect x="374" y="76" width="372" height="470" rx="10" fill="{PANEL_FILL}" fill-opacity="0.92" stroke="{CYAN}" stroke-width="1.5"/>
     <path d="M 374 86 Q 374 76 384 76 L 736 76 Q 746 76 746 86 L 746 108 L 374 108 Z" fill="{PLASMA}" fill-opacity="0.22"/>
     <line x1="374" y1="108" x2="746" y2="108" stroke="{CYAN}" stroke-width="1" stroke-opacity="0.5"/>
     <text x="388" y="96" fill="{CYAN}" font-family="{FONT_MONO}" font-size="12" font-weight="700" letter-spacing="0.8">02 · ZERO-SUBPROCESS KERNEL BOUNDARY</text>
@@ -505,7 +521,7 @@ def render_architecture_overview() -> str:
 
   <!-- Column 3: Deterministic Outputs & Exit Codes -->
   <g>
-    <rect x="788" y="76" width="304" height="420" rx="10" fill="{PANEL_FILL}" fill-opacity="0.92" stroke="{CYAN}" stroke-width="1.5"/>
+    <rect x="788" y="76" width="304" height="470" rx="10" fill="{PANEL_FILL}" fill-opacity="0.92" stroke="{CYAN}" stroke-width="1.5"/>
     <path d="M 788 86 Q 788 76 798 76 L 1082 76 Q 1092 76 1092 86 L 1092 108 L 788 108 Z" fill="{PLASMA}" fill-opacity="0.22"/>
     <line x1="788" y1="108" x2="1092" y2="108" stroke="{CYAN}" stroke-width="1" stroke-opacity="0.5"/>
     <text x="802" y="96" fill="{CYAN}" font-family="{FONT_MONO}" font-size="12" font-weight="700" letter-spacing="0.8">03 · OUTPUTS &amp; EXIT CONTRACT</text>
@@ -534,16 +550,17 @@ def render_incident_workflow() -> str:
             "num": "STAGE 01",
             "title": "DETECT",
             "accent": EMERALD,
-            "tagline": "Live stall & I/O saturation probe",
+            "tagline": "Live stall, CPU & I/O saturation",
             "cmds": [
                 "$ sys-investigate",
                 "  --progress-check",
+                "$ sys-cpu-triage --interval 2",
             ],
             "sec_label": "THRESHOLDS",
             "metrics": [
                 ("wa >= 20%", "CPU I/O wait"),
                 ("w_await >= 250ms", "Write latency"),
-                ("Dirty >= 2 GiB", "Writeback queue"),
+                ("CPU / batch", "Log & turnover"),
             ],
             "footer": "EXIT 3 -> STALL DETECTED",
         },
@@ -755,12 +772,12 @@ def main() -> int:
     write_svg(docs_logo_svg, hero_svg)
     rasterize_svg(docs_logo_svg, docs_logo_png, 1200, 360)
 
-    # 3. 7 Cohesive tool icons (64x64)
+    # 3. 8 Cohesive tool icons (64x64)
     icons_dir = ROOT / "docs" / "assets" / "icons"
     for filename, svg_content in render_tool_icons().items():
         write_svg(icons_dir / filename, svg_content)
 
-    # 4. 2 Visual showcase graphics (1120x520 architecture, 1120x440 workflow)
+    # 4. 2 Visual showcase graphics (1120x570 architecture, 1120x440 workflow)
     examples_dir = ROOT / "docs" / "assets" / "examples"
     write_svg(examples_dir / "architecture-overview.svg", render_architecture_overview())
     write_svg(examples_dir / "incident-triage-workflow.svg", render_incident_workflow())

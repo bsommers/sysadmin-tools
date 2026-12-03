@@ -166,7 +166,7 @@ sys-systemd-watch --unit docker --exit-on-issue --markdown
 Run the same zero-dependency verification suite locally that runs in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml):
 
 ```bash
-# Full 3-stage verification: syntax (py_compile) + unit (143 tests) + smoke (23 tests) = 166 tests
+# Full 3-stage verification: syntax (py_compile) + unit (152 tests) + smoke (27 tests) = 179 tests
 ./scripts/verify.sh
 
 # Fast inner loop (syntax + unit tests only)
@@ -182,12 +182,30 @@ cat target/verify/report.md
 
 ---
 
+## Recipe 9: Triage Grouped CPU & Batch Workloads with `sys-cpu-triage`
+
+Group active CPU consumers by normalized script/interpreter and batch launcher (`xargs -P`, `parallel -j`, `make`, `ninja`, `cargo`, `pytest`), inspect mount-safe FD/log evidence, and flag stalled, thrashing, or suspicious spin workloads:
+
+```bash
+# 1. Markdown summary of active CPU workload groups and productivity verdicts
+sys-cpu-triage --markdown
+
+# 2. Mount-safe mode skipping fd/{0,1,2} log stat/tail checks on suspect filesystems
+sys-cpu-triage --no-file-stat --interval 2 --top 10
+
+# 3. Gate automation scripts (exits 3 on STALLED, THRASHING, SUSPICIOUS, or oversubscribed issues)
+sys-cpu-triage --exit-on-issue --json | jq '{verdict: .verdict, workloads: .workloads}'
+```
+
+---
+
 ## Troubleshooting Matrix
 
 | Symptom | Likely Cause | Resolution |
 | --- | --- | --- |
 | `sys-investigate` shows `-` or omits disk MB/s for `root` daemons | Unprivileged user cannot read `/proc/<pid>/io` of other UIDs | Expected fail-open behavior; re-run with `sudo sys-investigate` when attributing root-owned processes |
 | `sys-investigate` or `sys-disk-hogs` hangs before printing output | Blocked `os.statvfs()` on a wedged local/custom mount | Pass `--no-statvfs` to bypass all `statvfs()` calls |
+| `sys-cpu-triage` stalls or you want zero workspace/log file `stat()` calls | Suspect filesystem path on an FD target or strict `/proc`-only triage requirement | Pass `--no-file-stat` to skip `fd/{0,1,2}` log/file stat and tail reads |
 | `sys-io-guard` exits with code `4` | Another process holds the exclusive `flock` for that physical disk past `--timeout` | Run `sys-io-guard --status` to inspect holder PID/cmdline, wait for completion, or increase `--timeout` |
 | `sys-io-guard --status` shows `[IDLE] ... (stale .meta present)` | Previous holder crashed or was `SIGKILL`ed before cleanup | Safe to ignore — kernel already released `fcntl.flock`; the next lock holder atomically overwrites `.meta` |
 | `sys-io-guard --json` exits with code `1` | `--json` was passed in normal command-execution mode | `--json` is only valid with `--status` or `--dry-run` on `sys-io-guard` |

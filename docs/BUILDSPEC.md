@@ -9,16 +9,16 @@ Derived directly from live source (`src/sysadmin_tools/*.py`, 2026-11-24).
 **Non-negotiable invariants (a rebuild that drops these is invalid):**
 1. **Zero third-party dependencies:** Python 3.10+ standard library only.
 2. **Self-contained standalone scripts:** each CLI in `src/sysadmin_tools/*.py` uses zero cross-module imports so `scripts/install.sh` can `install -m 0755` direct copies into `~/.local/bin` on root NVMe without `PYTHONPATH` or symlinks to secondary disks.
-3. **Zero external CLI subprocesses on hot diagnostic paths:** `sys-investigate`, `sys-mem-watch`, `sys-disk-hogs`, `sys-net-watch`, `sys-systemd-watch`, and `sys-io-guard` disk resolution read `/proc`, `/sys`, and `os.scandir`/`fcntl.flock` directly (no `top`, `iostat`, `vmstat`, `ps`, `lsblk`, `df`, `du`, `ss`, `netstat`, `ethtool`, `systemctl`, `smartctl`, or `nvme` subprocesses).
+3. **Zero external CLI subprocesses on hot diagnostic paths:** `sys-investigate`, `sys-mem-watch`, `sys-disk-hogs`, `sys-net-watch`, `sys-systemd-watch`, `sys-cpu-triage`, and `sys-io-guard` disk resolution read `/proc`, `/sys`, and `os.scandir`/`fcntl.flock` directly (no `top`, `iostat`, `vmstat`, `ps`, `lsblk`, `df`, `du`, `ss`, `netstat`, `ethtool`, `systemctl`, `smartctl`, or `nvme` subprocesses).
 4. **Two-snapshot delta accuracy:** CPU %, disk utilization/latency/throughput, swap paging, per-process `%CPU`, RSS/swap growth, disk MB/s, process turnover, NIC/SNMP/softnet packet deltas, and cgroup v2 CPU/IO/PID churn are computed strictly over measured `[t0, t1]` wall-clock intervals (`time.monotonic()`).
-5. **Mount-stall resilience:** `os.statvfs()` skips non-local/FUSE/network/automount filesystems automatically and can be disabled via `--no-statvfs`; `sys-io-guard` stores locks on tmpfs/root (`$XDG_RUNTIME_DIR` or `/tmp`), never on secondary storage.
+5. **Mount-stall resilience:** `os.statvfs()` skips non-local/FUSE/network/automount filesystems automatically and can be disabled via `--no-statvfs`; `sys-cpu-triage` guards FD target inspection with `is_safe_local_path()` and `--no-file-stat`; `sys-io-guard` stores locks on tmpfs/root (`$XDG_RUNTIME_DIR` or `/tmp`), never on secondary storage.
 6. **Script-first UX:** data to `stdout`, diagnostics/verbose config to `stderr`; deterministic JSON (`sort_keys=True`); single-line stderr errors without tracebacks; documented exit codes.
 
 ## 2. Stack & Packaging
 
 - **OS:** Linux (`/proc`, `/sys`, `/sys/fs/cgroup`, `fcntl.flock`).
 - **Runtime:** Python `>=3.10` (stdlib only).
-- **Packaging:** `pyproject.toml` (`setuptools`, v0.5.0) with console scripts `sys-investigate`, `sys-io-guard`, `sys-mem-watch`, `sys-disk-hogs`, `sys-crash-triage`, `sys-net-watch`, `sys-systemd-watch`, direct-copy installer `scripts/install.sh`, and user systemd sampler templates in `packaging/systemd/`.
+- **Packaging:** `pyproject.toml` (`setuptools`, v0.5.0) with 8 console scripts (`sys-investigate`, `sys-io-guard`, `sys-mem-watch`, `sys-disk-hogs`, `sys-crash-triage`, `sys-net-watch`, `sys-systemd-watch`, `sys-cpu-triage`), direct-copy installer `scripts/install.sh`, and user systemd sampler templates in `packaging/systemd/`.
 
 ## 3. Tool Contracts & Module Map
 
@@ -73,6 +73,15 @@ Derived directly from live source (`src/sysadmin_tools/*.py`, 2026-11-24).
 - **CLI flags:** `--interval` (0.05..60.0, env `SYS_SYSTEMD_WATCH_INTERVAL`, default `1.0`), `--samples` (`1..60`, default `2`), `--top` (1..100, env `SYS_SYSTEMD_WATCH_TOP`, default `10`), `--unit PATTERN` (substring or glob), `--cgroup-root PATH` (default `/sys/fs/cgroup`), `--json` / `--markdown`, `--exit-on-issue`, `--verbose`, `--version`.
 - **Exit codes:** `0` ok, `1` validation/missing-cgroup-root/runtime error, `2` argparse error, `3` issue detected with `--exit-on-issue`.
 
+### 3.8 `sys-cpu-triage` (`src/sysadmin_tools/sys_cpu_triage.py`, `VERSION="0.5.0"`)
+- **Core telemetry:** zero-subprocess reads of `/proc/stat`, `/proc/loadavg`, `/proc/uptime`, `/proc/pressure/{cpu,io,memory}`, `/proc/meminfo`, `/proc/vmstat`, `/proc/diskstats`, `/proc/mounts`, `/proc/<pid>/{stat,cmdline,statm,oom_score,io,task/*/stat,task/*/wchan,fd/{0,1,2}}`, `/sys/class/drm/card*/device/gpu_busy_percent`, `/sys/class/nvme/nvme*/hwmon*/temp1_input`, `/sys/class/hwmon/hwmon*` (`k10temp`, `coretemp`, `zenpower`, `cpu_thermal`, `acpitz`) with fallback to `/sys/class/thermal/thermal_zone*`.
+- **Key functions:** `read_cpu_times`, `compute_cpu_pct`, `read_loadavg`, `read_uptime_sec`, `read_psi`, `read_meminfo`, `read_vmstat_swap`, `is_whole_physical_disk`, `read_diskstats`, `compute_disk_deltas`, `read_gpu_busy`, `read_nvme_max_temp`, `read_cpu_temps`, `is_safe_statvfs_fstype`, `read_local_mounts`, `resolve_mount_for_path`, `is_safe_local_path`, `parse_proc_stat`, `short_script_label`, `normalize_workload_key`, `snapshot_procs`, `detect_launcher`, `inspect_group_evidence`, `classify_workload_group`, `classify_overall_verdict`, `triage_cpu`, `render_markdown`, `render_text`, `build_parser`, `main`.
+- **Workload grouping & bounds:** Normalizes interpreters (`python*`, `node`, `bun`, `deno`, `ruby`, `perl`, `php`, `bash`, `sh`, `zsh`) by script/`-m`/`-c`/`-e`; walks parent ancestry up to 6 hops (`detect_launcher`) grouping sibling workers under `xargs -P N` (counting task file lines up to 5 MiB), `parallel -j N`, `make`/`ninja`/`cargo`/`pytest`, and detecting parent `cursor-agent`/`claude`; `inspect_group_evidence` checks `fd/0,1,2` on up to 16 members per group (mount-safe via `is_safe_local_path`, disabled via `--no-file-stat`), reads trailing 1 KiB tail line (`<=48` chars), and caps parent log dir scans at 2000 entries.
+- **Per-workload statuses (priority order):** `STALLED` (`is_issue=True`), `THRASHING` (`is_issue=True`), `YES` (`is_issue=False`), `SUSPICIOUS` (`is_issue=True`), `LIKELY` (`is_issue=False`).
+- **Overall verdict:** `bottleneck` (`IO_WAIT_SATURATION`, `MEMORY_PRESSURE`, `CPU_COMPUTE_BOUND`, `HEALTHY_IDLE`), `productivity` (`THRASHING`, `STALLED`, `SUSPICIOUS_ACTIVITY`, `PRODUCTIVE_WITH_ISSUES`, `HEALTHY_IDLE`, `PRODUCTIVE_COMPUTE`), and `oversubscribed`.
+- **CLI flags:** `--interval SEC` (0.2..60.0, default `2.0`, env `SYS_CPU_TRIAGE_INTERVAL`), `--top N` (1..100, default `10`, env `SYS_CPU_TRIAGE_TOP`), `--min-cpu PCT` (0.5..100.0, default `5.0`), `--json` / `--markdown` (mutually exclusive), `--watch [COUNT]` (`>= 0`, `0`/omitted = until `Ctrl-C`), `--no-file-stat`, `--exit-on-issue`, `--verbose`, `--version` (`sys-cpu-triage 0.5.0`).
+- **Exit codes:** `0` ok, `1` validation/OS error, `2` argparse usage error, `3` issue detected with `--exit-on-issue`, `130` interrupted (`SIGINT`).
+
 ## 4. Known Pitfalls & Fixed Bugs
 
 - **Sum all disks when `sat_disks` is empty:** rolling PSI (`io_some10`) can stay elevated seconds after disk util drops below 85%; fall back to `sat_disks or disks`.
@@ -90,7 +99,7 @@ cd ~/src/sysadmin/sysadmin-tools
 ./scripts/install.sh --dry-run
 ```
 
-Verified counts (2026-11-24): `syntax` PASS, `unit` PASS (143 tests), `smoke` PASS (23 tests) — **166 tests total**.
+Verified counts (2026-12-02): `syntax` PASS, `unit` PASS (152 tests), `smoke` PASS (27 tests) — **179 tests total**.
 
 ## 6. Future Expansion Candidates
 

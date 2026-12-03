@@ -189,6 +189,7 @@ class TestGitHubPagesShowcase(unittest.TestCase):
             "assets/icons/icon-crash-triage.svg",
             "assets/icons/icon-net-watch.svg",
             "assets/icons/icon-systemd-watch.svg",
+            "assets/icons/icon-cpu-triage.svg",
             "assets/examples/architecture-overview.svg",
             "assets/examples/incident-triage-workflow.svg",
         )
@@ -210,7 +211,7 @@ class TestGitHubPagesShowcase(unittest.TestCase):
         svg_files = sorted((REPO_ROOT / "assets").rglob("*.svg")) + sorted(
             (self.DOCS_DIR / "assets").rglob("*.svg")
         )
-        self.assertGreaterEqual(len(svg_files), 11)
+        self.assertGreaterEqual(len(svg_files), 12)
         for svg in svg_files:
             ET.parse(svg)
             txt = svg.read_text(encoding="utf-8")

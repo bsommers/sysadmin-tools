@@ -4,6 +4,18 @@ All notable changes to `sysadmin-tools` are documented in this file.
 
 The format adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **`sys-cpu-triage` CLI** (`src/sysadmin_tools/sys_cpu_triage.py`): zero-dependency, zero-subprocess `/proc` and `/sys` CPU workload triage CLI that normalizes interpreter/script invocations, groups sibling batch workers (`xargs -P`, `parallel -j`, `make`, `ninja`, `cargo`, `pytest`, `cursor-agent`, `claude`), inspects mount-safe output log growth and process turnover (`--no-file-stat` opt-out), reads CPU package (`k10temp`/`coretemp`/`thermal_zone*`) and NVMe temperatures + AMD GPU busy percentages, and classifies each group (`YES`, `LIKELY`, `SUSPICIOUS`, `THRASHING`, `STALLED`) alongside the host verdict (`bottleneck`, `productivity`, `oversubscribed`).
+- **Tests for `sys-cpu-triage`**: 9 unit tests (`tests/unit/test_sys_cpu_triage.py`) and 4 live smoke tests (`tests/smoke/test_cpu_triage_smoke.py`), bringing total verified test coverage to **179 tests** (`152` unit, `27` smoke).
+- **Documentation, Icon & Showcase Sync**:
+  - Added Chapter 8 ([`08-cpu-workload-triage.md`](docs/user-guide/08-cpu-workload-triage.md)) to the User's Guide and synchronized root `README.md`, `docs/{README,purpose,architecture,running,how-to,BUILDSPEC}.md`, `docs/user-guide/{README,01,06,07}.md`, and `docs/diagrams/*`.
+  - Added `icon-cpu-triage.svg` (`64x64`), expanded `architecture-overview.svg` (`1120x570`), and updated hero banner, workflow graphic, and GitHub Pages showcase (`docs/index.html`) for all 8 standalone CLIs (`179` tests).
+
+### Changed
+- Updated `pyproject.toml`, `scripts/install.sh`, `scripts/render_assets.py`, and `tests/unit/test_packaging_templates.py` to package, install, and validate all 8 standalone CLIs.
+
 ## [v0.5.0] - 2026-11-24
 
 ### Added

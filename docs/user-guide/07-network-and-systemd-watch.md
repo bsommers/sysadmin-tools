@@ -109,4 +109,4 @@ sys-systemd-watch --markdown
 
 ---
 
-**Navigation:** [← Previous: Chapter 6 — Automation & Troubleshooting](06-automation-and-troubleshooting.md) | [↑ Back to User's Guide](README.md) | [↑ Project README](../../README.md)
+**Navigation:** [← Previous: Chapter 6 — Automation & Troubleshooting](06-automation-and-troubleshooting.md) | [Next: Chapter 8 — CPU Workload Triage →](08-cpu-workload-triage.md) | [↑ Back to User's Guide](README.md)

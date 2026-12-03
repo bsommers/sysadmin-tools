@@ -68,18 +68,26 @@ sys-net-watch --json | jq '{status: .verdict.status, drops: .interfaces_summary.
 sys-systemd-watch --json | jq '{status: .verdict.status, active_issues: .verdict.active_issues, problem_units: [.problem_units[] | {unit, issues}]}'
 ```
 
+### `sys-cpu-triage`
+
+```bash
+# Verdict + grouped workloads with productivity status and evidence summary
+sys-cpu-triage --json | jq '{verdict: .verdict, workloads: [.workloads[] | {workload, count, cpu_pct_total, productivity, is_issue, evidence}]}'
+```
+
 ---
 
 ## 2. Exit-Code Alerting Matrix
 
-| Exit Code | `sys-investigate` | `sys-mem-watch` | `sys-crash-triage` | `sys-net-watch` | `sys-systemd-watch` | `sys-io-guard` | `sys-disk-hogs` |
-|---|---|---|---|---|---|---|---|
-| **`0`** | Healthy / OK | `HEALTHY` / OK | Clean / OK | `HEALTHY` / OK | `HEALTHY` / OK | Child `0`, or `--status`/`--dry-run` OK | OK |
-| **`1`** | Validation / missing PID / log error | Validation / runtime error | Validation / runtime error | Validation / missing iface / runtime error | Validation / missing cgroup root / error | Validation / runtime error | Validation / missing path / runtime error |
-| **`2`** | `argparse` usage error | `argparse` usage error | `argparse` usage error | `argparse` usage error | `argparse` usage error | `argparse` usage error | `argparse` usage error |
-| **`3`** | Issue detected (`--exit-on-issue`) | Status `!= HEALTHY` (`--exit-on-issue`) | Crash/fault detected (`--exit-on-issue`) | Status `!= HEALTHY` (`--exit-on-issue`) | Status `!= HEALTHY` (`--exit-on-issue`) | *(not used)* | *(not used)* |
-| **`4`** | *(not used)* | *(not used)* | *(not used)* | *(not used)* | *(not used)* | Lock busy after `--timeout` | *(not used)* |
-| **Other** | — | — | — | — | — | Child's exit code (`128+sig` on signal) | — |
+| Exit Code | `sys-investigate` | `sys-mem-watch` | `sys-crash-triage` | `sys-net-watch` | `sys-systemd-watch` | `sys-cpu-triage` | `sys-io-guard` | `sys-disk-hogs` |
+|---|---|---|---|---|---|---|---|---|
+| **`0`** | Healthy / OK | `HEALTHY` / OK | Clean / OK | `HEALTHY` / OK | `HEALTHY` / OK | Healthy / OK | Child `0`, or `--status`/`--dry-run` OK | OK |
+| **`1`** | Validation / missing PID / log error | Validation / runtime error | Validation / runtime error | Validation / missing iface / runtime error | Validation / missing cgroup root / error | Validation / OS error | Validation / runtime error | Validation / missing path / runtime error |
+| **`2`** | `argparse` usage error | `argparse` usage error | `argparse` usage error | `argparse` usage error | `argparse` usage error | `argparse` usage error | `argparse` usage error | `argparse` usage error |
+| **`3`** | Issue detected (`--exit-on-issue`) | Status `!= HEALTHY` (`--exit-on-issue`) | Crash/fault detected (`--exit-on-issue`) | Status `!= HEALTHY` (`--exit-on-issue`) | Status `!= HEALTHY` (`--exit-on-issue`) | Issue detected (`--exit-on-issue`) | *(not used)* | *(not used)* |
+| **`4`** | *(not used)* | *(not used)* | *(not used)* | *(not used)* | *(not used)* | *(not used)* | Lock busy after `--timeout` | *(not used)* |
+| **`130`** | *(not used)* | *(not used)* | *(not used)* | *(not used)* | *(not used)* | Interrupted (`SIGINT`) | *(not used)* | *(not used)* |
+| **Other** | — | — | — | — | — | — | Child's exit code (`128+sig` on signal) | — |
 
 ### Example Alerting Wrapper
 
@@ -175,6 +183,12 @@ In `/proc/<pid>/io`, `wchar` counts **all** bytes written via `write()` syscalls
 ### Q8: Why does `sys-investigate` `%CPU` differ from `ps aux`?
 
 `ps aux` reports a process's **lifetime average** CPU since it started, which hides recent bursts in long-running daemons and exaggerates short startup spikes. `sys-investigate` computes **instantaneous `%CPU`** strictly from two-snapshot `/proc/<pid>/stat` tick deltas (`utime + stime`) divided by measured wall-clock `dt_sec`.
+
+### Q9: How does `sys-cpu-triage` group sibling workers, and when should I pass `--no-file-stat`?
+
+`sys-cpu-triage` normalizes interpreter invocations (`python*`, `node`, `bun`, `deno`, `ruby`, `perl`, `php`, `bash`, `sh`, `zsh`) to their script path, `-m <module>`, or `-c`/`-e` snippet, and walks `ppid` up to **6 hops** to bucket siblings under shared launchers (`xargs -P`, `parallel -j`, `make`, `ninja`, `cargo`, `pytest`).
+- **Mount safety:** By default, `fd/1` and `fd/2` log inspection already skips FUSE, NFS, CIFS, automount, and pseudo filesystems via `/proc/mounts`.
+- **When to pass `--no-file-stat`:** Pass `--no-file-stat` if a local block filesystem holding worker log files is suspected of stalling, or if you want pure `/proc`-only classification without `os.stat()`, tail reads, or directory scans.
 
 ---
 

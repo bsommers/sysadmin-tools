@@ -2,7 +2,7 @@ sequenceDiagram
     autonumber
 
     participant User as Operator / Monitor
-    participant Tool as sys-investigate / sys-mem-watch
+    participant Tool as sys-investigate / sys-mem-watch / sys-cpu-triage
     participant Kernel as Linux /proc & /sys
     participant JobA as Job A (sys-io-guard)
     participant JobB as Job B (sys-io-guard)
@@ -10,15 +10,15 @@ sequenceDiagram
     participant TargetFS as Physical Disk (/proc/mounts + dm-*)
 
     rect rgb(235, 245, 255)
-        Note over User,Kernel: Flow 1 -- Monotonic Two-Snapshot Delta Sampling (sys-investigate / sys-mem-watch)
-        User->>Tool: Invoke CLI (--interval N, --json, --exit-on-issue)
-        Tool->>Kernel: Snapshot T0 (time.monotonic + read /proc/stat, vmstat, pressure/*, pid/*)
-        Kernel-->>Tool: Baseline counters + PID starttime tokens
+        Note over User,Kernel: Flow 1 -- Monotonic Two-Snapshot Delta Sampling (sys-investigate / sys-mem-watch / sys-cpu-triage)
+        User->>Tool: Invoke CLI (--interval N, --json/--markdown, --exit-on-issue)
+        Tool->>Kernel: Snapshot T0 (time.monotonic + read /proc/stat, vmstat, pressure/*, pid/{stat,io,fd})
+        Kernel-->>Tool: Baseline counters + PID starttime tokens + mount-safe FD targets
         Tool->>Tool: Sleep monotonic window (dt = T1 - T0)
-        Tool->>Kernel: Snapshot T1 (re-read /proc & /sys counters; skip statvfs if --no-statvfs)
-        Kernel-->>Tool: Current counters + NVMe hwmon temps
-        Tool->>Tool: Compute deltas (verify PID starttime to prevent PID-reuse skew)
-        Tool->>Tool: Classify bottleneck/productivity or memory verdict
+        Tool->>Kernel: Snapshot T1 (re-read /proc & /sys counters; skip statvfs/log stat if opted out)
+        Kernel-->>Tool: Current counters + NVMe/CPU hwmon temps
+        Tool->>Tool: Compute deltas (PID-reuse safe), group normalized workloads & turnover
+        Tool->>Tool: Classify bottleneck, memory, or per-workload productivity (YES..STALLED)
         alt Issue detected and --exit-on-issue set
             Tool-->>User: Emit report / JSON / --append-log + Exit 3
         else Healthy or check-only

@@ -20,7 +20,7 @@ Installing direct copies into `~/.local/bin` (on the root OS disk) ensures every
 # Preview actions without modifying files
 ./scripts/install.sh --dry-run
 
-# Install all 7 standalone CLIs into ~/.local/bin (mode 0755)
+# Install all 8 standalone CLIs into ~/.local/bin (mode 0755)
 ./scripts/install.sh
 
 # Install to a custom prefix (e.g., /usr/local/bin)
@@ -35,6 +35,7 @@ sudo ./scripts/install.sh --prefix /usr/local/bin
 - `~/.local/bin/sys-crash-triage`
 - `~/.local/bin/sys-net-watch`
 - `~/.local/bin/sys-systemd-watch`
+- `~/.local/bin/sys-cpu-triage`
 
 Ensure `~/.local/bin` is on your `PATH`.
 
@@ -231,6 +232,29 @@ sys-systemd-watch [--interval INTERVAL] [--samples N] [--top TOP]
 | `--verbose` | flag | off | Print effective configuration to `stderr` |
 | `--version` | flag | off | Print `sys-systemd-watch 0.5.0` and exit |
 
+### 3.8 `sys-cpu-triage`
+
+Groups active CPU consumers by normalized workload and batch launcher, inspects mount-safe log/file growth and process turnover, and classifies per-workload productivity and overall system bottlenecks via `/proc` and `/sys`.
+
+```text
+sys-cpu-triage [--interval SEC] [--top N] [--min-cpu PCT]
+               [--json | --markdown] [--watch [COUNT]]
+               [--no-file-stat] [--exit-on-issue] [--verbose] [--version]
+```
+
+| Flag | Value / Range | Default | Description |
+| --- | --- | --- | --- |
+| `--interval SEC` | `0.2..60.0` (sec) | `2.0` (or `SYS_CPU_TRIAGE_INTERVAL`) | Two-snapshot sampling window duration |
+| `--top N` | `1..100` | `10` (or `SYS_CPU_TRIAGE_TOP`) | Maximum grouped workloads to display |
+| `--min-cpu PCT` | `0.5..100.0` | `5.0` | Minimum workload CPU % threshold to include |
+| `--json` | flag | off | Emit deterministic JSON (`sort_keys=True`) to `stdout` (mutually exclusive with `--markdown`) |
+| `--markdown` | flag | off | Emit Markdown report to `stdout` (mutually exclusive with `--json`) |
+| `--watch [COUNT]` | optional int (`>=0`) | off | Repeat triage `COUNT` times (`0` or omitted = run until `Ctrl-C`) |
+| `--no-file-stat` | flag | off | Skip mount-safe `fd/{0,1,2}` log/file stat and tail inspection |
+| `--exit-on-issue` | flag | off | Exit with code `3` when an issue is detected |
+| `--verbose` | flag | off | Print effective configuration to `stderr` |
+| `--version` | flag | off | Print `sys-cpu-triage 0.5.0` and exit |
+
 ## 4. Environment Variables
 
 | Variable | Read / Set By | Purpose & Precedence |
@@ -248,12 +272,14 @@ sys-systemd-watch [--interval INTERVAL] [--samples N] [--top TOP]
 | `SYS_NET_WATCH_TOP` | `sys-net-watch` (read) | Default `--top` (`1..100`); CLI `--top` takes precedence |
 | `SYS_SYSTEMD_WATCH_INTERVAL` | `sys-systemd-watch` (read) | Default `--interval` (`0.05..60.0`); CLI `--interval` takes precedence |
 | `SYS_SYSTEMD_WATCH_TOP` | `sys-systemd-watch` (read) | Default `--top` (`1..100`); CLI `--top` takes precedence |
+| `SYS_CPU_TRIAGE_INTERVAL` | `sys-cpu-triage` (read) | Default `--interval` (`0.2..60.0`); CLI `--interval` takes precedence |
+| `SYS_CPU_TRIAGE_TOP` | `sys-cpu-triage` (read) | Default `--top` (`1..100`); CLI `--top` takes precedence |
 
 ## 5. Output Formats & Stream Discipline
 
 - **Stream separation:** Report data is always written to `stdout`. Configuration summaries (`--verbose`), warnings, and single-line `error: ...` diagnostics are always written to `stderr`, keeping pipes like `sys-investigate --json | jq '.verdict'` clean.
 - **Plain text (default):** Compact, aligned terminal report tailored for rapid visual scanning during incidents.
-- **Markdown (`--markdown`):** Structured headings and bullet/table output ready to paste directly into incident tickets, PRs, or post-mortems (`sys-investigate`, `sys-mem-watch`, `sys-disk-hogs`, `sys-crash-triage`, `sys-net-watch`, `sys-systemd-watch`).
+- **Markdown (`--markdown`):** Structured headings and bullet/table output ready to paste directly into incident tickets, PRs, or post-mortems (`sys-investigate`, `sys-mem-watch`, `sys-disk-hogs`, `sys-crash-triage`, `sys-net-watch`, `sys-systemd-watch`, `sys-cpu-triage`).
 - **Deterministic JSON (`--json`):** Pretty-printed with `indent=2, sort_keys=True` for reliable diffing, snapshot testing, and `jq` pipelines.
 - **JSONL telemetry (`--append-log PATH` & `--diff-log PATH`):** Appends one JSON object per line to `PATH` (creating parent directories as needed) while still emitting the selected `stdout` format (`sys-investigate`, `sys-mem-watch`, `sys-crash-triage`), and compares/diffs historical JSONL snapshots offline via `sys-investigate --diff-log PATH`.
 
@@ -261,11 +287,12 @@ sys-systemd-watch [--interval INTERVAL] [--samples N] [--top TOP]
 
 | Exit Code | Meaning | Applies To |
 | --- | --- | --- |
-| `0` | Success (or healthy / no issue detected; also `--status` and `--dry-run` on `sys-io-guard`) | All 7 CLIs |
-| `1` | Validation error (out-of-range flag, invalid env var, missing PID/path/iface/cgroup-root, `--json` without `--status`/`--dry-run` on `sys-io-guard`) or OS/runtime error | All 7 CLIs |
-| `2` | Command-line syntax / `argparse` error (unknown flag, missing required value, mutually exclusive flags) | All 7 CLIs |
-| `3` | Issue detected while `--exit-on-issue` is enabled (`verdict.is_issue == true`) | `sys-investigate`, `sys-mem-watch`, `sys-crash-triage`, `sys-net-watch`, `sys-systemd-watch` |
+| `0` | Success (or healthy / no issue detected; also `--status` and `--dry-run` on `sys-io-guard`) | All 8 CLIs |
+| `1` | Validation error (out-of-range flag, invalid env var, missing PID/path/iface/cgroup-root, `--json` without `--status`/`--dry-run` on `sys-io-guard`) or OS/runtime error | All 8 CLIs |
+| `2` | Command-line syntax / `argparse` error (unknown flag, missing required value, mutually exclusive flags) | All 8 CLIs |
+| `3` | Issue detected while `--exit-on-issue` is enabled (`verdict.is_issue == true`) | `sys-investigate`, `sys-mem-watch`, `sys-crash-triage`, `sys-net-watch`, `sys-systemd-watch`, `sys-cpu-triage` |
 | `4` | Lock busy / wait `--timeout` expired before acquiring exclusive disk lock | `sys-io-guard` |
+| `130` | Interrupted via `SIGINT` (`Ctrl-C`) | `sys-cpu-triage` |
 | *child rc* / `128+N` | When `sys-io-guard` executes a command, it transparently returns the child's exit code (or `128 + signal` if killed by a signal, e.g., `130` on `SIGINT`) | `sys-io-guard` |
 
 ---

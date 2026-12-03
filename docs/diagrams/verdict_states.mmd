@@ -34,6 +34,26 @@ stateDiagram-v2
         WEDGED_OR_STALLED --> HEALTHY_IDLE_OR_LIGHT: Blocker cleared / task killed
     }
 
+    state "sys-cpu-triage Workload & Overall Productivity States" as CPU_TRIAGE {
+        [*] --> SamplingWindow: Two-snapshot /proc + mount-safe /proc/<pid>/fd + hwmon
+
+        state "Per-Workload Group States" as CPU_GROUP {
+            [*] --> EvaluateGroup: Normalized command group
+            EvaluateGroup --> STALLED: D-state >= max(4, count), io < 1 MB/s, 0 turnover
+            EvaluateGroup --> THRASHING: D-state >= 4 or balance_dirty_pages on saturated disk
+            EvaluateGroup --> YES: Active turnover, log growth, recency <60s, active IO, or healthy batch
+            EvaluateGroup --> SUSPICIOUS: Long-running silent spin, RSS leak, or high sys% storm
+            EvaluateGroup --> LIKELY: Active userspace compute or TTY session without red flags
+        }
+
+        SamplingWindow --> HEALTHY_IDLE: Low busy CPU (<20%) and idle groups (Exit 0)
+        SamplingWindow --> PRODUCTIVE_COMPUTE: All active groups YES or LIKELY (Exit 0)
+        SamplingWindow --> PRODUCTIVE_WITH_ISSUES: Productive groups + SUSPICIOUS minority (Exit 3 w/ --exit-on-issue)
+        SamplingWindow --> SUSPICIOUS_ACTIVITY: Only SUSPICIOUS groups active (Exit 3 w/ --exit-on-issue)
+        SamplingWindow --> CPU_THRASHING: Any group THRASHING (Exit 3 w/ --exit-on-issue)
+        SamplingWindow --> CPU_STALLED: Any group STALLED (Exit 3 w/ --exit-on-issue)
+    }
+
     state "sys-crash-triage Forensic Verdicts" as CRASH_TRIAGE {
         [*] --> CollectingEvidence: Scan /proc, /sys, kern.log, syslog, pstore, /var/crash, optional journalctl
 

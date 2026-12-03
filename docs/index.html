@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>sysadmin-tools v0.5.0 — Zero-Dependency Linux Telemetry &amp; Guard Suite</title>
-  <meta name="description" content="7 standalone Python 3.10+ stdlib CLIs reading /proc and /sys directly for I/O storms, memory/swap leaks, disk hogs, network drops, systemd cgroup pressure, and crash forensics.">
+  <meta name="description" content="8 standalone Python 3.10+ stdlib CLIs reading /proc and /sys directly for CPU workload triage, I/O storms, memory/swap leaks, disk hogs, network drops, systemd cgroup pressure, and crash forensics.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="sysadmin-tools v0.5.0 — Zero-Dependency Linux Telemetry &amp; Guard Suite">
-  <meta property="og:description" content="7 standalone Python 3.10+ stdlib CLIs reading /proc and /sys directly for I/O storms, memory/swap leaks, disk hogs, network drops, systemd cgroup pressure, and crash forensics.">
+  <meta property="og:description" content="8 standalone Python 3.10+ stdlib CLIs reading /proc and /sys directly for CPU workload triage, I/O storms, memory/swap leaks, disk hogs, network drops, systemd cgroup pressure, and crash forensics.">
   <meta property="og:image" content="assets/logo.png">
   <meta property="og:url" content="https://bsommers.github.io/sysadmin-tools/">
   <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
@@ -771,18 +771,18 @@
           </div>
           <h1>Stall-proof Linux diagnostics when the system is pinned.</h1>
           <p class="lead">
-            Seven standalone Python 3.10+ stdlib CLIs installed as self-contained copies on root NVMe.
-            Built to diagnose CPU spin loops, NVMe/disk I/O storms, memory/swap leaks, NIC drops,
+            Eight standalone Python 3.10+ stdlib CLIs installed as self-contained copies on root NVMe.
+            Built to diagnose CPU spin loops &amp; batch workload productivity, NVMe/disk I/O storms, memory/swap leaks, NIC drops,
             systemd cgroup pressure, and post-crash reboots without spawning external utilities on the hot path.
           </p>
           <div class="stat-pills" aria-label="Suite metrics">
-            <span class="stat-pill">7 Standalone CLIs</span>
+            <span class="stat-pill">8 Standalone CLIs</span>
             <span class="stat-pill emerald">0 Runtime Deps</span>
             <span class="stat-pill">v0.5.0</span>
-            <span class="stat-pill emerald">166 Tests Passing</span>
+            <span class="stat-pill emerald">179 Tests Passing</span>
           </div>
           <div class="cta-row">
-            <a class="btn" href="#cli-explorer">Explore 7 CLIs</a>
+            <a class="btn" href="#cli-explorer">Explore 8 CLIs</a>
             <a class="btn secondary" href="README.md">Docs Hub</a>
             <a class="btn secondary" href="user-guide/README.md">User&apos;s Guide</a>
             <a class="btn secondary" href="https://github.com/bsommers/sysadmin-tools" rel="noopener">GitHub Repo</a>
@@ -793,7 +793,7 @@
           <div>
             <div class="panel-label">Quick Install (Root NVMe Copy)</div>
             <p class="install-notes">
-              Clones the repository, runs the full local verification suite, and copies all 7 standalone binaries into <code>~/.local/bin</code>.
+              Clones the repository, runs the full local verification suite, and copies all 8 standalone binaries into <code>~/.local/bin</code>.
             </p>
           </div>
           <div class="terminal-box">
@@ -811,9 +811,9 @@
       <div class="section-head">
         <div>
           <h2 id="cli-explorer-title">Interactive CLI Explorer</h2>
-          <p>Search by tool name, flag, kernel source, or operational scenario across all 7 standalone CLIs.</p>
+          <p>Search by tool name, flag, kernel source, or operational scenario across all 8 standalone CLIs.</p>
         </div>
-        <span id="cli-visible-count" class="cli-count" aria-live="polite">Showing 7 of 7 CLIs</span>
+        <span id="cli-visible-count" class="cli-count" aria-live="polite">Showing 8 of 8 CLIs</span>
       </div>
 
       <div class="hud-card explorer-controls">
@@ -863,6 +863,39 @@
           <div class="terminal-box cli-cmd">
             <button class="copy-btn" type="button" data-copy="sys-investigate --interval 2 --progress-check --no-statvfs">Copy</button>
             <pre>sys-investigate --interval 2 --progress-check --no-statvfs</pre>
+          </div>
+        </article>
+
+        <article class="hud-card cli-card" data-category="Live Diagnostics" data-search="sys-cpu-triage cpu workload productivity xargs parallel batch turnover log growth hwmon temp no-file-stat min-cpu watch markdown json exit-on-issue">
+          <div class="cli-head">
+            <img class="cli-icon" src="assets/icons/icon-cpu-triage.svg" alt="sys-cpu-triage icon">
+            <div class="cli-title-wrap">
+              <h3>sys-cpu-triage</h3>
+              <span class="cli-cat">Live Diagnostics</span>
+            </div>
+          </div>
+          <p class="cli-purpose">
+            Groups normalized CPU workloads (such as parallel <code>xargs</code>, builds, and worker pools) from <code>/proc</code> and <code>hwmon</code>, verifying process turnover, mount-safe log growth, and per-workload productivity (<code>YES</code>/<code>LIKELY</code>/<code>SUSPICIOUS</code>/<code>THRASHING</code>/<code>STALLED</code>).
+          </p>
+          <div class="cli-meta-block">
+            <strong>Key flags:</strong>
+            <div class="flag-list">
+              <span class="flag-chip">--interval SEC</span>
+              <span class="flag-chip">--top N</span>
+              <span class="flag-chip">--min-cpu PCT</span>
+              <span class="flag-chip">--watch [N]</span>
+              <span class="flag-chip">--no-file-stat</span>
+              <span class="flag-chip">--markdown</span>
+              <span class="flag-chip">--json</span>
+              <span class="flag-chip">--exit-on-issue</span>
+            </div>
+          </div>
+          <div class="cli-meta-block">
+            <strong>Exit codes:</strong> <code>0</code> healthy/report · <code>1</code> error · <code>2</code> usage · <code>3</code> issue detected (with <code>--exit-on-issue</code>) · <code>130</code> interrupted
+          </div>
+          <div class="terminal-box cli-cmd">
+            <button class="copy-btn" type="button" data-copy="sys-cpu-triage --interval 2 --markdown">Copy</button>
+            <pre>sys-cpu-triage --interval 2 --markdown</pre>
           </div>
         </article>
 
@@ -1080,7 +1113,7 @@
       <div class="showcase-grid">
         <article class="hud-card diagram-card">
           <button class="diagram-trigger" type="button" data-modal-src="assets/examples/architecture-overview.svg" data-modal-title="sysadmin-tools — Kernel Data Plane &amp; Root-NVMe Topology">
-            <img src="assets/examples/architecture-overview.svg" alt="sysadmin-tools architecture overview diagram showing direct /proc and /sys reads across all 7 CLIs">
+            <img src="assets/examples/architecture-overview.svg" alt="sysadmin-tools architecture overview diagram showing direct /proc and /sys reads across all 8 CLIs">
           </button>
           <div class="diagram-caption">
             <div>
@@ -1117,7 +1150,7 @@
       <div class="recipes-grid">
         <article class="hud-card recipe-card">
           <h3>1. Verify &amp; Install Standalone Copies</h3>
-          <p>Run the syntax, unit, and smoke checks, then copy all 7 self-contained tools into <code>~/.local/bin</code>.</p>
+          <p>Run the syntax, unit, and smoke checks, then copy all 8 self-contained tools into <code>~/.local/bin</code>.</p>
           <div class="terminal-box">
             <button class="copy-btn" type="button" data-copy="./scripts/verify.sh && ./scripts/install.sh">Copy</button>
             <pre>./scripts/verify.sh && ./scripts/install.sh</pre>
@@ -1125,12 +1158,14 @@
         </article>
 
         <article class="hud-card recipe-card">
-          <h3>2. Live Stall Triage &amp; JSONL Trend Diff</h3>
-          <p>Capture stall-safe telemetry with <code>--no-statvfs</code>, append JSONL snapshots, and diff recent vs baseline windows.</p>
+          <h3>2. Live CPU, Stall Triage &amp; Trend Diff</h3>
+          <p>Verify grouped CPU batch productivity, capture stall-safe telemetry with <code>--no-statvfs</code>, and diff JSONL windows.</p>
           <div class="terminal-box">
-            <button class="copy-btn" type="button" data-copy="sys-investigate --interval 2 --progress-check --no-statvfs --append-log ~/.local/state/sysadmin-tools/investigate.jsonl
+            <button class="copy-btn" type="button" data-copy="sys-cpu-triage --interval 2 --markdown
+sys-investigate --interval 2 --progress-check --no-statvfs --append-log ~/.local/state/sysadmin-tools/investigate.jsonl
 sys-investigate --diff-log ~/.local/state/sysadmin-tools/investigate.jsonl --diff-window 5">Copy</button>
-            <pre>sys-investigate --interval 2 --progress-check --no-statvfs --append-log ~/.local/state/sysadmin-tools/investigate.jsonl
+            <pre>sys-cpu-triage --interval 2 --markdown
+sys-investigate --interval 2 --progress-check --no-statvfs --append-log ~/.local/state/sysadmin-tools/investigate.jsonl
 sys-investigate --diff-log ~/.local/state/sysadmin-tools/investigate.jsonl --diff-window 5</pre>
           </div>
         </article>
@@ -1202,7 +1237,7 @@ sys-disk-hogs . --top 15 --no-statvfs</pre>
         <a class="hud-card doc-card" href="user-guide/README.md">
           <span class="doc-tag">Walkthroughs</span>
           <h3>User&apos;s Guide</h3>
-          <p>Task-oriented chapters covering setup, live triage, I/O guards, memory/disk, and crash forensics.</p>
+          <p>8-chapter guide covering setup, live triage, CPU workloads, I/O guards, memory/disk, network/systemd, and crash forensics.</p>
         </a>
         <a class="hud-card doc-card" href="purpose.md">
           <span class="doc-tag">Principles</span>
@@ -1217,7 +1252,7 @@ sys-disk-hogs . --top 15 --no-statvfs</pre>
         <a class="hud-card doc-card" href="running.md">
           <span class="doc-tag">Reference</span>
           <h3>CLI &amp; Flag Reference</h3>
-          <p>Complete flag tables, environment variables, output formats, and exit codes across all 7 CLIs.</p>
+          <p>Complete flag tables, environment variables, output formats, and exit codes across all 8 CLIs.</p>
         </a>
         <a class="hud-card doc-card" href="how-to.md">
           <span class="doc-tag">Runbooks</span>

@@ -2,7 +2,7 @@
 
 # sysadmin-tools User's Guide (v0.5.0)
 
-Welcome to the operator manual for **sysadmin-tools** — seven zero-dependency, standalone Linux diagnostic and workload-guard CLIs written in Python 3.10+ stdlib only. Every hot-path diagnostic reads `/proc` and `/sys` directly without shelling out, and every binary installs as an independent copy on your root filesystem so diagnostics keep working even when secondary NVMe or data mounts are 99%+ saturated.
+Welcome to the operator manual for **sysadmin-tools** — eight zero-dependency, standalone Linux diagnostic and workload-guard CLIs written in Python 3.10+ stdlib only. Every hot-path diagnostic reads `/proc` and `/sys` directly without shelling out, and every binary installs as an independent copy on your root filesystem so diagnostics keep working even when secondary NVMe or data mounts are 99%+ saturated.
 
 ![Incident Triage Workflow](../assets/examples/incident-triage-workflow.svg)
 
@@ -12,13 +12,14 @@ Welcome to the operator manual for **sysadmin-tools** — seven zero-dependency,
 
 | Chapter | Topic | Primary Tools |
 |---|---|---|
-| [Chapter 1: Getting Started](01-getting-started.md) | Prerequisites, root-NVMe installation, 166-test local verification, and a first-run tour of all 7 CLIs | `install.sh`, `verify.sh`, all 7 CLIs |
+| [Chapter 1: Getting Started](01-getting-started.md) | Prerequisites, root-NVMe installation, 179-test local verification, and a first-run tour of all 8 CLIs | `install.sh`, `verify.sh`, all 8 CLIs |
 | [Chapter 2: Live System Investigation](02-live-system-investigation.md) | Diagnosing load spikes, `D`-state threads, disk/NVMe thermal stalls, mount & cgroup attribution, `--progress-check`, `--diagnose-pid`, and offline `--diff-log` trending | `sys-investigate` |
 | [Chapter 3: Preventing I/O Storms](03-preventing-io-storms.md) | Serializing heavy Rust/C++ builds per physical disk via tmpfs `flock`, Cargo job caps, `nice` throttling, `--dry-run`, and `--status` | `sys-io-guard` |
 | [Chapter 4: Memory & Disk Auditing](04-memory-and-disk-auditing.md) | Tracking RSS/swap growth, reclaim pressure, and OOM risk; auditing workspace disk hogs and reclaimable caches safely | `sys-mem-watch`, `sys-disk-hogs` |
 | [Chapter 5: Post-Crash Forensics](05-post-crash-forensics.md) | Investigating unexpected reboots, AMD FCH `S5_RESET_STATUS` registers, NUL-byte log gaps, crash signatures, and `kdump`/`pstore` readiness | `sys-crash-triage` |
-| [Chapter 6: Automation & Troubleshooting](06-automation-and-troubleshooting.md) | `jq` pipelines, exit-code alerting, JSONL telemetry + `packaging/systemd/` timers, CI verification, and a practical FAQ | All 7 CLIs |
+| [Chapter 6: Automation & Troubleshooting](06-automation-and-troubleshooting.md) | `jq` pipelines, exit-code alerting, JSONL telemetry + `packaging/systemd/` timers, CI verification, and a practical FAQ | All 8 CLIs |
 | [Chapter 7: Network & Systemd Cgroup Watch](07-network-and-systemd-watch.md) | Pure `/proc/net/*` NIC/TCP/UDP/SNMP/softnet diagnostics and zero-subprocess `/sys/fs/cgroup` v2 unit pressure, crash-loop, and journal burst monitoring | `sys-net-watch`, `sys-systemd-watch` |
+| [Chapter 8: CPU Workload Triage](08-cpu-workload-triage.md) | Normalized CPU workload & launcher grouping (`xargs -P`, `parallel`, `make`, `cargo`), mount-safe log growth evidence, and productivity verdicts | `sys-cpu-triage` |
 
 ---
 
@@ -27,6 +28,7 @@ Welcome to the operator manual for **sysadmin-tools** — seven zero-dependency,
 | Symptom / Operational Goal | Run This Command First | What You Will Learn |
 |---|---|---|
 | **Load average is spiking, desktop/shell feels sluggish, or disk LED is solid** | `sys-investigate --progress-check --interval 2` | Separates CPU compute vs I/O wait vs swap thrash, lists `D`-state wait channels (`balance_dirty_pages`, etc.), NVMe thermals, and confirms whether work is progressing or wedged. |
+| **Many CPU workers or a hot process are running—are they productive or stuck spinning?** | `sys-cpu-triage --markdown` | Groups sibling workers by normalized workload & launcher (`xargs -P`, `parallel`, `make`, `cargo`), checks mount-safe log growth/turnover, and classifies `YES`/`LIKELY`/`SUSPICIOUS`/`THRASHING`/`STALLED`. |
 | **A single service, build, or PID looks stuck or hot** | `sys-investigate --diagnose-pid <PID> --interval 2` | Shows per-thread `R`/`D`/`S` breakdown, kernel `wchan`, active mounts, cgroup, and aggregated CPU/RSS/I/O across the entire descendant subtree. |
 | **Secondary mount is hung (NFS/FUSE/stalled SSD) and normal commands freeze** | `sys-investigate --no-statvfs --interval 2` | Skips `os.statvfs()` completely and reads only kernel virtual files in `/proc` and `/sys`. |
 | **Compare recorded `--append-log` JSONL snapshots for degradation or spikes** | `sys-investigate --diff-log ~/.local/state/sysadmin-tools/investigate.jsonl --diff-window 5` | Classifies trend (`STABLE_HEALTHY`, `RECOVERING`, `DEGRADING`, `PERSISTENT_ISSUE`), computes cohort deltas, and surfaces recurring offenders offline. |
