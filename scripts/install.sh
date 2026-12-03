@@ -40,6 +40,7 @@ done
 
 TOOLS=(
   "sys_investigate.py:sys-investigate"
+  "sys_cpu_triage.py:sys-cpu-triage"
   "sys_io_guard.py:sys-io-guard"
   "sys_mem_watch.py:sys-mem-watch"
   "sys_disk_hogs.py:sys-disk-hogs"
@@ -69,6 +70,7 @@ done
 if [[ "$DRY_RUN" -eq 0 ]]; then
   echo "Next steps:"
   echo "  sys-investigate --help"
+  echo "  sys-cpu-triage --help"
   echo "  sys-io-guard --help"
   echo "  sys-mem-watch --help"
   echo "  sys-disk-hogs --help"

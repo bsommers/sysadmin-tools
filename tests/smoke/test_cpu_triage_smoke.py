@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Live smoke tests executing sys-cpu-triage against real Linux /proc and /sys."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = REPO_ROOT / "src" / "sysadmin_tools" / "sys_cpu_triage.py"
+
+
+class TestCpuTriageSmoke(unittest.TestCase):
+    def test_live_json_output(self) -> None:
+        r = subprocess.run(
+            [sys.executable, str(SCRIPT), "--interval", "0.3", "--top", "5", "--json"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(r.returncode, 0, msg=r.stderr)
+        data = json.loads(r.stdout)
+        for key in (
+            "version",
+            "timestamp",
+            "sample_sec",
+            "verdict",
+            "cpu_pct",
+            "load",
+            "turnover",
+            "psi",
+            "memory",
+            "disks",
+            "gpus",
+            "cpu_temps",
+            "workloads",
+        ):
+            self.assertIn(key, data)
+        self.assertIn(
+            data["verdict"]["bottleneck"],
+            {"IO_WAIT_SATURATION", "MEMORY_PRESSURE", "CPU_COMPUTE_BOUND", "HEALTHY_IDLE"},
+        )
+        self.assertIn(
+            data["verdict"]["productivity"],
+            {
+                "PRODUCTIVE_COMPUTE",
+                "PRODUCTIVE_WITH_ISSUES",
+                "THRASHING",
+                "STALLED",
+                "SUSPICIOUS_ACTIVITY",
+                "HEALTHY_IDLE",
+            },
+        )
+        for w in data["workloads"]:
+            self.assertIn(w["productivity"], {"YES", "LIKELY", "SUSPICIOUS", "THRASHING", "STALLED"})
+
+    def test_live_markdown_output(self) -> None:
+        r = subprocess.run(
+            [sys.executable, str(SCRIPT), "--interval", "0.3", "--top", "5", "--markdown"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(r.returncode, 0, msg=r.stderr)
+        for heading in (
+            "### Verdict",
+            "### System Snapshot (",
+            "### What Is Using CPU",
+            "### Bottleneck / Next Steps",
+        ):
+            self.assertIn(heading, r.stdout)
+
+    def test_live_text_watch_and_no_file_stat(self) -> None:
+        r = subprocess.run(
+            [sys.executable, str(SCRIPT), "--interval", "0.2", "--watch", "1", "--no-file-stat"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(r.returncode, 0, msg=r.stderr)
+        self.assertIn("CPU Triage @", r.stdout)
+        self.assertIn("=== System Snapshot ===", r.stdout)
+        self.assertIn("=== What Is Using CPU ===", r.stdout)
+        self.assertIn("=== Bottleneck / Next Steps ===", r.stdout)
+
+    def test_version_flag(self) -> None:
+        r = subprocess.run(
+            [sys.executable, str(SCRIPT), "--version"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(r.returncode, 0, msg=r.stderr)
+        self.assertIn("sys-cpu-triage 0.5.0", r.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
