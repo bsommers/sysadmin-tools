@@ -39,6 +39,7 @@ sys-mem-watch --markdown
 | `--append-log PATH` | file path | — | Append compact JSONL record per sample. |
 | `--exit-on-issue` | flag | — | Exit `3` when verdict `status != "HEALTHY"`. |
 | `--verbose` | flag | — | Print effective config to `stderr`. |
+| `--version` | flag | — | Print `sys-mem-watch 0.6.0` and exit. |
 
 **Exit codes:** `0` healthy/ok, `1` validation/runtime error, `2` usage error, `3` non-`HEALTHY` verdict with `--exit-on-issue`.
 
@@ -83,6 +84,9 @@ To catch a slow leak (e.g., 5–15 MiB/s) that might not trip `RAPID_GROWTH_LEAK
 
 ```bash
 sys-mem-watch --watch 6 --interval 10 --top 10 --append-log /var/tmp/leak-trace.jsonl
+
+# Summarize memory trends offline across recorded sys-mem-watch JSONL logs (or rotated globs)
+sys-investigate --diff-log /var/tmp/leak-trace.jsonl --diff-window 3
 ```
 
 Inspect the **Top Memory Growers (RSS Delta > 0)** table: confirm whether `dRSS_M` is consistently positive across windows and whether `ANON_M` tracks `RSS_M` upward. Note the `CGROUP` column so you know which systemd unit or container needs a `MemoryMax=` cap or restart.
@@ -125,6 +129,7 @@ sys-disk-hogs /mnt/data --cross-mounts --verbose
 | `--json` | mutually exclusive with `--markdown` | Emit deterministic JSON (`sort_keys=True`). |
 | `--markdown` | mutually exclusive with `--json` | Emit Markdown report. |
 | `--verbose` | flag | Print effective configuration to `stderr`. |
+| `--version` | flag | Print `sys-disk-hogs 0.6.0` and exit. |
 
 **Exit codes:** `0` ok, `1` validation error or missing/unreadable root path, `2` usage error.
 

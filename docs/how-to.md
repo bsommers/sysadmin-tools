@@ -66,6 +66,7 @@ sys-mem-watch --interval 3 --top 15
 
 # 2. Continuously watch for 10 samples and persist JSONL telemetry for post-mortem trending
 sys-mem-watch --watch 10 --interval 2 --append-log /var/tmp/sys-mem-watch.jsonl
+sys-investigate --diff-log /var/tmp/sys-mem-watch.jsonl --diff-window 5
 
 # 3. Gate an automated healthcheck script (exits 3 on HIGH_MEMORY_PRESSURE / LEAK_RISK / SWAP_THRASHING / OOM_IMMINENT)
 sys-mem-watch --exit-on-issue --json > /tmp/mem-check.json || echo "Memory issue detected (rc=$?)"
@@ -113,19 +114,18 @@ sys-crash-triage --markdown --append-log /var/tmp/crash-triage.jsonl --exit-on-i
 
 ---
 
-## Recipe 6: Set Up a User `systemd` Timer + JSONL Telemetry & `--diff-log`
+## Recipe 6: Set Up User `systemd` Timers + JSONL Telemetry & `--diff-log`
 
-Record periodic diagnostic snapshots on root storage so you always have pre-stall evidence when a spike occurs — and diff trends offline with `sys-investigate --diff-log`.
+Record periodic diagnostic snapshots on root storage so you always have pre-stall evidence when a spike occurs — and diff trends offline across rotated logs or `sys-mem-watch` telemetry with `sys-investigate --diff-log`.
 
-Install the packaged templates from [`packaging/systemd/`](../packaging/systemd/README.md):
+Install any or all of the 3 packaged sampler pairs (`sys-investigate-sampler`, `sys-cpu-triage-sampler`, `sys-mem-watch-sampler`) from [`packaging/systemd/`](../packaging/systemd/README.md):
 
 ```bash
 mkdir -p ~/.config/systemd/user
-cp packaging/systemd/sys-investigate-sampler.service ~/.config/systemd/user/
-cp packaging/systemd/sys-investigate-sampler.timer ~/.config/systemd/user/
+cp packaging/systemd/sys-{investigate,cpu-triage,mem-watch}-sampler.{service,timer} ~/.config/systemd/user/
 systemctl --user daemon-reload
-systemctl --user enable --now sys-investigate-sampler.timer
-systemctl --user list-timers sys-investigate-sampler.timer
+systemctl --user enable --now sys-investigate-sampler.timer sys-cpu-triage-sampler.timer sys-mem-watch-sampler.timer
+systemctl --user list-timers 'sys-*-sampler.timer'
 ```
 
 Query and trend-diff recorded telemetry:
@@ -135,9 +135,10 @@ Query and trend-diff recorded telemetry:
 jq -c 'select(.verdict.is_issue) | {ts: .timestamp, bottleneck: .verdict.bottleneck, prod: .verdict.productivity, reasons: .verdict.reasons}' \
   ~/.local/state/sysadmin-tools/investigate.jsonl
 
-# Summarize trends across the log (early half vs late half, or last N vs prior N)
+# Summarize trends across single files, rotated globs, or sys-mem-watch logs
 sys-investigate --diff-log ~/.local/state/sysadmin-tools/investigate.jsonl
-sys-investigate --diff-log ~/.local/state/sysadmin-tools/investigate.jsonl --diff-window 5 --exit-on-issue
+sys-investigate --diff-log "~/.local/state/sysadmin-tools/investigate*.jsonl" --diff-window 5 --exit-on-issue
+sys-investigate --diff-log ~/.local/state/sysadmin-tools/mem-watch.jsonl --diff-window 5
 
 # Compare an incident log against a healthy baseline log
 sys-investigate --diff-log after.jsonl --diff-baseline before.jsonl --json | jq '.verdict'
@@ -166,7 +167,7 @@ sys-systemd-watch --unit docker --exit-on-issue --markdown
 Run the same zero-dependency verification suite locally that runs in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml):
 
 ```bash
-# Full 3-stage verification: syntax (py_compile) + unit (152 tests) + smoke (27 tests) = 179 tests
+# Full 3-stage verification: syntax (py_compile) + unit (171 tests) + smoke (35 tests) = 206 tests
 ./scripts/verify.sh
 
 # Fast inner loop (syntax + unit tests only)
@@ -193,8 +194,8 @@ sys-cpu-triage --markdown
 # 2. Mount-safe mode skipping fd/{0,1,2} log stat/tail checks on suspect filesystems
 sys-cpu-triage --no-file-stat --interval 2 --top 10
 
-# 3. Gate automation scripts (exits 3 on STALLED, THRASHING, SUSPICIOUS, or oversubscribed issues)
-sys-cpu-triage --exit-on-issue --json | jq '{verdict: .verdict, workloads: .workloads}'
+# 3. Gate automation scripts (exits 3 on STALLED, THRASHING, SUSPICIOUS, or oversubscribed issues) and log JSONL
+sys-cpu-triage --exit-on-issue --append-log /var/tmp/cpu-triage.jsonl --json | jq '{verdict: .verdict, workloads: .workloads}'
 ```
 
 ---

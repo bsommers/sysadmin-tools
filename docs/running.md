@@ -72,13 +72,13 @@ sys-investigate [--interval INTERVAL] [--top TOP] [--json | --markdown]
 | `--progress-check` | flag | off | Run two consecutive sampling windows to confirm whether stalls are progressing or wedged |
 | `--no-statvfs` | flag | off | Skip `os.statvfs()` mount fill checks for extra protection when mounts are hung |
 | `--append-log PATH` | file path | off | Append each report as a compact JSONL line to `PATH` (creates parent dirs) |
-| `--diff-log PATH` | file path | off | Summarize trends and diff snapshots in an `--append-log` JSONL file (offline mode) |
-| `--diff-baseline PATH` | file path | off | Baseline JSONL log file to compare against `--diff-log PATH` |
+| `--diff-log PATH` | file path or glob | off | Summarize trends and diff snapshots in an `--append-log` JSONL file or rotated glob (`sys-investigate` & `sys-mem-watch` logs, offline mode) |
+| `--diff-baseline PATH` | file path or glob | off | Baseline JSONL log file or glob pattern to compare against `--diff-log PATH` |
 | `--diff-window N` | int `>= 1` | off | Compare the last `N` snapshots against the prior `N` snapshots (or last `N` of `--diff-baseline`) |
 | `--diagnose-pid PID` | positive int | off | Run targeted two-snapshot diagnosis of `PID` and its descendant process subtree |
 | `--exit-on-issue` | flag | off | Exit with code `3` when verdict `is_issue` is `True` (or log trend degrades in `--diff-log` mode) |
 | `--verbose` | flag | off | Print effective configuration to `stderr` |
-| `--version` | flag | off | Print `sys-investigate 0.5.0` and exit |
+| `--version` | flag | off | Print `sys-investigate 0.6.0` and exit |
 
 ---
 
@@ -89,7 +89,8 @@ Serializes heavy I/O workloads per target physical disk via tmpfs advisory `floc
 ```text
 sys-io-guard [--path DIR] [--lock-key NAME] [--lock-dir DIR] [--timeout SEC]
              [--cargo-jobs N] [--nice N] [--env KEY=VAL]
-             [--status | --dry-run] [--json] [--verbose] [-- COMMAND [ARGS...]]
+             [--status | --dry-run] [--json] [--verbose] [--version]
+             [-- COMMAND [ARGS...]]
 ```
 
 | Flag / Arg | Value / Range | Default | Description |
@@ -104,8 +105,9 @@ sys-io-guard [--path DIR] [--lock-key NAME] [--lock-dir DIR] [--timeout SEC]
 | `--env KEY=VAL` | repeatable | none | Extra environment variable override passed to child process |
 | `--status` | flag | off | Probe `*.lock` files in lock dir to show active vs idle locks and holder metadata (mutually exclusive with `--dry-run`) |
 | `--dry-run` | flag | off | Print resolved device, lock file, env overrides, and command without locking or executing |
-| `--json` | flag | off | Emit deterministic JSON (`sort_keys=True`) for `--status` or `--dry-run` only |
+| `--json` | flag | off | Emit deterministic JSON (`sort_keys=True`, includes `"version": "0.6.0"`) for `--status` or `--dry-run` only |
 | `--verbose` | flag | off | Log wait duration, resolved device, lock file, and env overrides to `stderr` |
+| `--version` | flag | off | Print `sys-io-guard 0.6.0` and exit |
 
 ---
 
@@ -116,7 +118,7 @@ Diagnoses RSS/swap growth rates, page reclaim pressure, memory PSI, and OOM-kill
 ```text
 sys-mem-watch [--interval INTERVAL] [--top TOP] [--json | --markdown]
               [--watch [COUNT]] [--append-log PATH] [--exit-on-issue]
-              [--verbose]
+              [--verbose] [--version]
 ```
 
 | Flag | Value / Range | Default | Description |
@@ -129,6 +131,7 @@ sys-mem-watch [--interval INTERVAL] [--top TOP] [--json | --markdown]
 | `--append-log PATH` | file path | off | Append each report as a compact JSONL line to `PATH` (creates parent dirs) |
 | `--exit-on-issue` | flag | off | Exit with code `3` when verdict status is not `HEALTHY` |
 | `--verbose` | flag | off | Print effective configuration to `stderr` |
+| `--version` | flag | off | Print `sys-mem-watch 0.6.0` and exit |
 
 ---
 
@@ -139,7 +142,8 @@ Iterative pure-stdlib workspace/target/cache disk usage analyzer with hardlink d
 ```text
 sys-disk-hogs [--top TOP] [--depth DEPTH] [--min-mib MIN_MIB]
               [--min-file-mib MIN_FILE_MIB] [--one-file-system | --cross-mounts]
-              [--no-statvfs] [--json | --markdown] [--verbose] [paths ...]
+              [--no-statvfs] [--json | --markdown] [--verbose] [--version]
+              [paths ...]
 ```
 
 | Flag / Arg | Value / Range | Default | Description |
@@ -155,6 +159,7 @@ sys-disk-hogs [--top TOP] [--depth DEPTH] [--min-mib MIN_MIB]
 | `--json` | flag | off | Emit deterministic JSON (`sort_keys=True`) to `stdout` (mutually exclusive with `--markdown`) |
 | `--markdown` | flag | off | Emit Markdown report to `stdout` (mutually exclusive with `--json`) |
 | `--verbose` | flag | off | Print effective configuration to `stderr` |
+| `--version` | flag | off | Print `sys-disk-hogs 0.6.0` and exit |
 
 ---
 
@@ -167,7 +172,7 @@ sys-crash-triage [--boot BOOT] [--boots-history BOOTS_HISTORY]
                  [--tail-lines TAIL_LINES] [--no-journalctl]
                  [--journal-timeout JOURNAL_TIMEOUT] [--show-steps]
                  [--json | --markdown] [--append-log APPEND_LOG]
-                 [--exit-on-issue] [--verbose]
+                 [--exit-on-issue] [--verbose] [--version]
 ```
 
 | Flag | Value / Range | Default | Description |
@@ -183,6 +188,7 @@ sys-crash-triage [--boot BOOT] [--boots-history BOOTS_HISTORY]
 | `--append-log PATH` | file path | off | Append one JSONL record to `PATH` per run (creates parent dirs) |
 | `--exit-on-issue` | flag | off | Exit with code `3` when an unclean crash/reset or fatal fault is detected |
 | `--verbose` | flag | off | Print diagnostic warnings to `stderr` |
+| `--version` | flag | off | Print `sys-crash-triage 0.6.0` and exit |
 
 ---
 
@@ -192,7 +198,8 @@ Diagnoses NIC errors/drops, TCP retransmits, socket leaks (`CLOSE_WAIT`, `TIME_W
 
 ```text
 sys-net-watch [--interval INTERVAL] [--samples N] [--iface IFACE] [--top TOP]
-              [--json | --markdown] [--exit-on-issue] [--verbose] [--version]
+              [--json | --markdown] [--append-log PATH] [--exit-on-issue]
+              [--verbose] [--version]
 ```
 
 | Flag | Value / Range | Default | Description |
@@ -203,9 +210,10 @@ sys-net-watch [--interval INTERVAL] [--samples N] [--iface IFACE] [--top TOP]
 | `--top TOP` | `1..100` | `8` (or `SYS_NET_WATCH_TOP`) | Maximum interface and softnet CPU rows to display |
 | `--json` | flag | off | Emit deterministic JSON (`sort_keys=True`) to `stdout` (mutually exclusive with `--markdown`) |
 | `--markdown` | flag | off | Emit Markdown report to `stdout` (mutually exclusive with `--json`) |
+| `--append-log PATH` | file path | off | Append one JSONL record to `PATH` per run (creates parent dirs) |
 | `--exit-on-issue` | flag | off | Exit with code `3` when verdict status is not `HEALTHY` |
 | `--verbose` | flag | off | Print effective configuration to `stderr` |
-| `--version` | flag | off | Print `sys-net-watch 0.5.0` and exit |
+| `--version` | flag | off | Print `sys-net-watch 0.6.0` and exit |
 
 ---
 
@@ -216,7 +224,8 @@ Monitors systemd cgroup v2 resource pressure (memory/OOM, CFS CPU throttling, I/
 ```text
 sys-systemd-watch [--interval INTERVAL] [--samples N] [--top TOP]
                   [--unit PATTERN] [--cgroup-root PATH]
-                  [--json | --markdown] [--exit-on-issue] [--verbose] [--version]
+                  [--json | --markdown] [--append-log PATH]
+                  [--exit-on-issue] [--verbose] [--version]
 ```
 
 | Flag | Value / Range | Default | Description |
@@ -228,9 +237,10 @@ sys-systemd-watch [--interval INTERVAL] [--samples N] [--top TOP]
 | `--cgroup-root PATH` | directory path | `/sys/fs/cgroup` | Cgroup v2 root directory |
 | `--json` | flag | off | Emit deterministic JSON (`sort_keys=True`) to `stdout` (mutually exclusive with `--markdown`) |
 | `--markdown` | flag | off | Emit Markdown report to `stdout` (mutually exclusive with `--json`) |
+| `--append-log PATH` | file path | off | Append one JSONL record to `PATH` per run (creates parent dirs) |
 | `--exit-on-issue` | flag | off | Exit with code `3` when verdict status is not `HEALTHY` |
 | `--verbose` | flag | off | Print effective configuration to `stderr` |
-| `--version` | flag | off | Print `sys-systemd-watch 0.5.0` and exit |
+| `--version` | flag | off | Print `sys-systemd-watch 0.6.0` and exit |
 
 ### 3.8 `sys-cpu-triage`
 
@@ -239,7 +249,8 @@ Groups active CPU consumers by normalized workload and batch launcher, inspects 
 ```text
 sys-cpu-triage [--interval SEC] [--top N] [--min-cpu PCT]
                [--json | --markdown] [--watch [COUNT]]
-               [--no-file-stat] [--exit-on-issue] [--verbose] [--version]
+               [--no-file-stat] [--append-log PATH] [--exit-on-issue]
+               [--verbose] [--version]
 ```
 
 | Flag | Value / Range | Default | Description |
@@ -251,9 +262,10 @@ sys-cpu-triage [--interval SEC] [--top N] [--min-cpu PCT]
 | `--markdown` | flag | off | Emit Markdown report to `stdout` (mutually exclusive with `--json`) |
 | `--watch [COUNT]` | optional int (`>=0`) | off | Repeat triage `COUNT` times (`0` or omitted = run until `Ctrl-C`) |
 | `--no-file-stat` | flag | off | Skip mount-safe `fd/{0,1,2}` log/file stat and tail inspection |
+| `--append-log PATH` | file path | off | Append each report as a compact JSONL line to `PATH` (creates parent dirs) |
 | `--exit-on-issue` | flag | off | Exit with code `3` when an issue is detected |
 | `--verbose` | flag | off | Print effective configuration to `stderr` |
-| `--version` | flag | off | Print `sys-cpu-triage 0.5.0` and exit |
+| `--version` | flag | off | Print `sys-cpu-triage 0.6.0` and exit |
 
 ## 4. Environment Variables
 
@@ -281,7 +293,7 @@ sys-cpu-triage [--interval SEC] [--top N] [--min-cpu PCT]
 - **Plain text (default):** Compact, aligned terminal report tailored for rapid visual scanning during incidents.
 - **Markdown (`--markdown`):** Structured headings and bullet/table output ready to paste directly into incident tickets, PRs, or post-mortems (`sys-investigate`, `sys-mem-watch`, `sys-disk-hogs`, `sys-crash-triage`, `sys-net-watch`, `sys-systemd-watch`, `sys-cpu-triage`).
 - **Deterministic JSON (`--json`):** Pretty-printed with `indent=2, sort_keys=True` for reliable diffing, snapshot testing, and `jq` pipelines.
-- **JSONL telemetry (`--append-log PATH` & `--diff-log PATH`):** Appends one JSON object per line to `PATH` (creating parent directories as needed) while still emitting the selected `stdout` format (`sys-investigate`, `sys-mem-watch`, `sys-crash-triage`), and compares/diffs historical JSONL snapshots offline via `sys-investigate --diff-log PATH`.
+- **JSONL telemetry (`--append-log PATH` & `--diff-log PATH`):** Appends one JSON object per line to `PATH` (creating parent directories as needed) while still emitting the selected `stdout` format across all 6 telemetry CLIs (`sys-investigate`, `sys-mem-watch`, `sys-crash-triage`, `sys-net-watch`, `sys-systemd-watch`, `sys-cpu-triage`), and compares/diffs historical JSONL snapshots (single files, chronologically sorted globs, and `sys-mem-watch` logs) offline via `sys-investigate --diff-log PATH`.
 
 ## 6. Unified Exit Code Reference
 

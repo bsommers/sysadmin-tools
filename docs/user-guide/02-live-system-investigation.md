@@ -43,8 +43,10 @@ sys-investigate --watch 5 --interval 2
 # Protect against hung mounts + record JSONL telemetry + scriptable exit code
 sys-investigate --no-statvfs --append-log /var/tmp/sys-investigate.jsonl --exit-on-issue
 
-# Summarize trends or diff cohorts offline across recorded JSONL logs
+# Summarize trends or diff cohorts offline across recorded JSONL logs (single file, glob, or sys-mem-watch logs)
 sys-investigate --diff-log /var/tmp/sys-investigate.jsonl --diff-window 5
+sys-investigate --diff-log '/var/tmp/sys-investigate*.jsonl' --diff-window 5
+sys-investigate --diff-log ~/.local/state/sysadmin-tools/mem-watch.jsonl --diff-window 5
 sys-investigate --diff-log after.jsonl --diff-baseline before.jsonl --json
 
 # Emit deterministic JSON or GitHub-flavored Markdown
@@ -65,12 +67,12 @@ sys-investigate --markdown
 | `--diagnose-pid PID` | integer `> 0` | — | Run a targeted two-snapshot diagnosis of `PID` and its descendant process tree. |
 | `--no-statvfs` | flag | — | Skip `os.statvfs()` mount fill percentage checks for maximum hang immunity. |
 | `--append-log PATH` | file path | — | Append one compact JSONL line per sample to `PATH` (creates parent dirs automatically). |
-| `--diff-log PATH` | file path | — | Offline mode: summarize trends and diff snapshots in an `--append-log` JSONL file (cannot combine with `--diagnose-pid`, `--progress-check`, `--watch`, or `--append-log`). |
-| `--diff-baseline PATH` | file path | — | Baseline JSONL log file to compare against `--diff-log PATH`. |
+| `--diff-log PATH` | file path or glob pattern | — | Offline mode: summarize trends and diff snapshots in `sys-investigate` or `sys-mem-watch` `--append-log` JSONL files (supports multi-file globs sorted chronologically; cannot combine with `--diagnose-pid`, `--progress-check`, `--watch`, or `--append-log`). |
+| `--diff-baseline PATH` | file path or glob pattern | — | Baseline JSONL log file or glob pattern (`sys-investigate` or `sys-mem-watch`) to compare against `--diff-log PATH`. |
 | `--diff-window N` | integer `>= 1` | — | Compare the last `N` snapshots against the prior `N` snapshots (or last `N` of `--diff-baseline`). |
 | `--exit-on-issue` | flag | — | Exit with code `3` when `verdict.is_issue` is `true` (last run in `--watch` mode, or degrading/persistent trend in `--diff-log` mode). |
 | `--verbose` | flag | — | Print effective configuration to `stderr`. |
-| `--version` | flag | — | Print `sys-investigate 0.5.0` and exit. |
+| `--version` | flag | — | Print `sys-investigate 0.6.0` and exit. |
 
 **Exit codes:** `0` healthy / ok (or Ctrl-C), `1` validation / missing-PID / runtime error, `2` CLI usage error, `3` issue detected with `--exit-on-issue`.
 
@@ -245,7 +247,13 @@ sys-investigate --diff-log ~/.local/state/sysadmin-tools/investigate.jsonl --dif
 
 # 3. Baseline vs incident log comparison (JSON or Markdown)
 sys-investigate --diff-log incident.jsonl --diff-baseline healthy-baseline.jsonl --markdown
+
+# 4. Multi-file rotated log glob or sys-mem-watch JSONL trend analysis
+sys-investigate --diff-log '/var/log/sysadmin-tools/investigate*.jsonl' --diff-window 5
+sys-investigate --diff-log ~/.local/state/sysadmin-tools/mem-watch.jsonl --diff-window 5
 ```
+
+Both `--diff-log` and `--diff-baseline` accept multi-file glob patterns (expanded and sorted chronologically across rotated logs) and natively ingest both `sys-investigate` and `sys-mem-watch` JSONL schemas.
 
 **How `--diff-log` classifies trends (`verdict.status`):**
 - `STABLE_HEALTHY` (`is_issue=False`): low or zero issue rate and no metric degradation.

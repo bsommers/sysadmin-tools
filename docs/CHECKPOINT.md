@@ -1,18 +1,22 @@
-# Checkpoint — sysadmin-tools `sys-cpu-triage` & 8-CLI Docs Sync — 2026-12-02
+# Checkpoint — sysadmin-tools `v0.6.0` Release Preparation — 2026-12-03
 
-**Status:** COMPLETE — `v0.5.0` published + 8th CLI (`sys-cpu-triage`) and full 8-CLI system/user documentation verified locally
+**Status:** COMPLETE — `v0.6.0` features, parity, sampler templates, full docs/asset sync, and 206-test verification passing locally
 
 ## User Goal & Verbatim Decisions
-- **Published baseline (`v0.5.0`):** `origin/main` at `a873f73`, tag `v0.5.0` at `311ca06`, GitHub Release and live GitHub Pages showcase at `https://bsommers.github.io/sysadmin-tools/`.
-- **Verbatim current request:** `"what next? make full documentation for system and user if we don't already have it. then commit and push if needed doing a PR as and if needed"`
+- **Previous published baseline:** `v0.5.0` (`311ca06`), followed by `sys-cpu-triage` (`2a0b055`) and 8-CLI docs sync (`85aa9e9`).
+- **Verbatim current request:** `"1. work on 2,3,4 in parallel subagents to the extent possible"` (referring to: 2. JSONL telemetry & diff parity, 3. CLI flag parity & test depth, 4. additional user systemd sampler templates, and then 1. cut & publish `v0.6.0`).
 
 ## Done (with evidence)
-- **`sys-cpu-triage` CLI & packaging:**
-  - `src/sysadmin_tools/sys_cpu_triage.py`, `tests/unit/test_sys_cpu_triage.py` (9 unit tests), `tests/smoke/test_cpu_triage_smoke.py` (4 smoke tests), wired in `pyproject.toml` and `scripts/install.sh`, installed to `~/.local/bin/sys-cpu-triage`.
-- **Full 8-CLI User & System Documentation + Diagrams + Showcase:**
-  - User's Guide: created `docs/user-guide/08-cpu-workload-triage.md` and updated `docs/user-guide/{README,01-getting-started,06-automation-and-troubleshooting,07-network-and-systemd-watch}.md`.
-  - System docs: updated `docs/{README,purpose,architecture,running,how-to,BUILDSPEC}.md`, root `README.md`, and `CHANGELOG.md` (`## [Unreleased]`).
-  - Diagrams & showcase assets: updated `scripts/render_assets.py` (added `icon-cpu-triage.svg`, expanded `architecture-overview.svg` to `1120x570` for 8 CLIs, updated hero pills to `8 STANDALONE CLIs` / `179 TESTS PASS`), regenerated `assets/*` and `docs/assets/*`, updated `docs/diagrams/*`, `docs/index.html`, and `tests/unit/test_packaging_templates.py`.
+- **JSONL Telemetry & Diff Parity (Item 2):**
+  - Added `--append-log PATH` to `sys-net-watch`, `sys-systemd-watch`, and `sys-cpu-triage` (now consistent across all 6 telemetry CLIs).
+  - Extended `sys-investigate --diff-log` / `--diff-baseline` (`resolve_log_paths`, `_load_jsonl_paths`, `_detect_log_source_tool`) for multi-file globbing sorted chronologically and `sys-mem-watch` JSONL logs (`psi.some.avg10`, `swap_used_pct` / `mem_psi_some10` degradation signals, `mem_grower_comms`, `oom_risk_comms`).
+- **CLI Flag Parity & Test Depth (Item 3):**
+  - Added `VERSION = "0.6.0"` and `--version` across all 8 CLIs, plus `"version": "0.6.0"` in JSON payloads (`sys-mem-watch`, `sys-disk-hogs`, `sys-crash-triage`, `sys-io-guard` `--status`/`--dry-run`, `sys-net-watch`, `sys-systemd-watch`, `sys-cpu-triage`, `sys-investigate --diff-log`).
+  - Expanded unit/smoke tests for `sys-cpu-triage` (`detect_launcher`, `inspect_group_evidence`, `read_cpu_temps`, `classify_overall_verdict`, `parse_proc_stat`, `--append-log`) and all other CLIs.
+- **Additional User Systemd Sampler Templates (Item 4):**
+  - Added `packaging/systemd/sys-cpu-triage-sampler.{service,timer}` and `packaging/systemd/sys-mem-watch-sampler.{service,timer}` alongside `sys-investigate-sampler.{service,timer}`, updated `packaging/systemd/README.md`, and extended `tests/unit/test_packaging_templates.py`.
+- **Version Bump, Assets & Docs Sync (`v0.6.0`):**
+  - Bumped `pyproject.toml` and `src/sysadmin_tools/__init__.py` to `0.6.0`, updated `CHANGELOG.md` (`## [v0.6.0] - 2026-12-03`), regenerated SVG/PNG assets via `scripts/render_assets.py` (`v0.6.0 · 206 TESTS PASS`), and synchronized root `README.md`, `docs/index.html`, `docs/*.md`, `docs/diagrams/*`, and all 9 `docs/user-guide/*.md` files.
 
 ## Working-Tree & Environment State
 - **Repo path:** `~/src/sysadmin/sysadmin-tools`
@@ -23,4 +27,5 @@
 ## Verification Command
 ```bash
 ./scripts/verify.sh
+./scripts/install.sh --dry-run
 ```

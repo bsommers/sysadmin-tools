@@ -71,6 +71,9 @@ flowchart TD
     SI --> JSONL
     SMW --> JSONL
     SCT --> JSONL
+    SNW --> JSONL
+    SSW --> JSONL
+    SCT2 --> JSONL
     RootNVMe --> RC
 ```
 
@@ -118,7 +121,7 @@ sequenceDiagram
   - NVMe thermal monitoring (`NORMAL`, `WARM`, `CRITICAL`) directly from `/sys/class/nvme/nvme*/hwmon*`.
   - `--progress-check`: runs two consecutive sampling windows and invokes `compare_windows()` to distinguish transient spikes from confirmed stalls (`CONFIRMED_STALL`, `PERSISTENT_THRASH`, `RECOVERING`, `WORSENING`, `IDLE`, `STEADY_PROGRESS`).
   - `--diagnose-pid PID`: two-snapshot drill-down of a single target PID and its entire descendant process subtree (CPU, RSS, swap, OOM score, disk R/W vs `wchar`, thread states, D-state `wchan` breakdown).
-  - `--diff-log PATH` (`--diff-baseline`, `--diff-window`): offline JSONL trend analyzer comparing early vs late halves, sliding `prior N` vs `last N` cohorts, or a baseline file vs target file (`STABLE_HEALTHY`, `RECOVERING`, `INTERMITTENT_ISSUES`, `PERSISTENT_ISSUE`, `DEGRADING`), skipping corrupt lines safely and surfacing recurring `D`-state / I/O / CPU offenders.
+  - `--diff-log PATH` (`--diff-baseline`, `--diff-window`): offline JSONL trend analyzer supporting single files, multi-file glob patterns (chronologically sorted across rotated logs), and `sys-mem-watch` JSONL logs (`source_tool` detection, `psi.some.avg10` -> `mem_psi_some10` & `swap_used_pct` degradation signals, `mem_grower_comms` / `oom_risk_comms`); compares early vs late halves, sliding `prior N` vs `last N` cohorts, or a baseline file/glob vs target (`STABLE_HEALTHY`, `RECOVERING`, `INTERMITTENT_ISSUES`, `PERSISTENT_ISSUE`, `DEGRADING`), skipping corrupt lines safely and surfacing recurring `D`-state / I/O / CPU / memory offenders.
 
 ### 4.2 `sys-io-guard` (`src/sysadmin_tools/sys_io_guard.py`)
 - **Device resolution:** Resolves `--path` (default `$CARGO_TARGET_DIR` or cwd) against `/proc/mounts` (longest mountpoint prefix), traverses `/sys/block/dm-*/slaves` for LVM/LUKS/device-mapper stacks to find the backing physical disk (`nvme2n1`, `sda`, `mmcblk0`), or falls back to `mnt-<sha1[:8]>` for virtual/network filesystems.
@@ -257,18 +260,18 @@ All classifiers enforce a strict invariant: whenever `is_issue` is `True`, at le
 
 ## 6. JSON & JSONL Schema Conventions
 
-All JSON-capable CLIs emit deterministic output (`json.dumps(..., sort_keys=True)`) with ISO-8601 local timestamps (`timestamp`) and rounded numeric metrics. `--append-log PATH` writes one compact JSON line per sample (`separators=(",", ":")` on `sys-investigate`/`sys-mem-watch`, single-line JSON on `sys-crash-triage`) and creates parent directories automatically.
+All JSON-capable CLIs emit deterministic output (`json.dumps(..., sort_keys=True)`) with ISO-8601 local timestamps (`timestamp`) and rounded numeric metrics. `--append-log PATH` writes one JSON line per sample across all 6 telemetry CLIs (`separators=(",", ":")` on `sys-investigate`/`sys-mem-watch`/`sys-net-watch`/`sys-systemd-watch`/`sys-cpu-triage`, compact single-line JSON on `sys-crash-triage`) and creates parent directories automatically.
 
 | CLI / Mode | Top-Level JSON Keys |
 | --- | --- |
 | `sys-investigate` (default) | `cpu_pct`, `d_state_top`, `d_state_wchans`, `disks`, `gpus`, `load`, `memory`, `nvme_health`, `overlapping_workloads`, `psi`, `sample_sec`, `thermal_zones`, `timestamp`, `top_cpu`, `top_io`, `turnover`, `verdict` (+ `progress_check` when `--progress-check` is set) |
 | `sys-investigate --diagnose-pid` | `mode` (`"pid"`), `sample_sec`, `subtree`, `target`, `threads`, `timestamp`, `verdict` |
-| `sys-investigate --diff-log` | `baseline_path`, `baseline_summary`, `comparison_mode`, `earliest_vs_latest`, `log_path`, `mode` (`"diff_log"`), `recurring_offenders`, `summary`, `verdict`, `version`, `window_diff`, `window_requested` |
-| `sys-io-guard --status --json` | `active_count`, `idle_count`, `lock_dir`, `locks` (array of `{active, holder, lock_file, lock_key, meta_file, stale_meta, state}`) |
-| `sys-io-guard --dry-run --json` | `cargo_jobs`, `command`, `device`, `disk`, `env_overrides`, `fstype`, `lock_dir`, `lock_file`, `lock_key`, `lock_key_source`, `meta_file`, `mountpoint`, `nice`, `target_path`, `timeout` |
-| `sys-mem-watch` | `memory`, `psi`, `sample_sec`, `timestamp`, `top_growers`, `top_oom_risk`, `top_rss`, `top_swap`, `turnover`, `verdict` |
-| `sys-disk-hogs` | `largest_files`, `options`, `reclaimable_hogs`, `summary`, `timestamp`, `top_dirs`, `vcs_metadata` |
-| `sys-crash-triage` | `boots_history`, `crash_capture`, `hardware_reset`, `manual_steps`, `nul_log_scans`, `previous_boot_tail`, `signatures`, `system`, `target_boot_index`, `timestamp`, `transition`, `unclean_evidence`, `verdict`, `warnings` |
+| `sys-investigate --diff-log` | `baseline_path`, `baseline_summary`, `comparison_mode`, `earliest_vs_latest`, `log_path`, `matched_files`, `mode` (`"diff_log"`), `recurring_offenders`, `source_tool`, `summary`, `verdict`, `version`, `window_diff`, `window_requested` |
+| `sys-io-guard --status --json` | `active_count`, `idle_count`, `lock_dir`, `locks` (array of `{active, holder, lock_file, lock_key, meta_file, stale_meta, state}`), `version` |
+| `sys-io-guard --dry-run --json` | `cargo_jobs`, `command`, `device`, `disk`, `env_overrides`, `fstype`, `lock_dir`, `lock_file`, `lock_key`, `lock_key_source`, `meta_file`, `mountpoint`, `nice`, `target_path`, `timeout`, `version` |
+| `sys-mem-watch` | `memory`, `psi`, `sample_sec`, `timestamp`, `top_growers`, `top_oom_risk`, `top_rss`, `top_swap`, `turnover`, `verdict`, `version` |
+| `sys-disk-hogs` | `largest_files`, `options`, `reclaimable_hogs`, `summary`, `timestamp`, `top_dirs`, `vcs_metadata`, `version` |
+| `sys-crash-triage` | `boots_history`, `crash_capture`, `hardware_reset`, `manual_steps`, `nul_log_scans`, `previous_boot_tail`, `signatures`, `system`, `target_boot_index`, `timestamp`, `transition`, `unclean_evidence`, `verdict`, `version`, `warnings` |
 | `sys-net-watch` | `iface_filter`, `interfaces`, `interfaces_summary`, `sample_sec`, `samples`, `snmp`, `sockets`, `softnet`, `timestamp`, `verdict`, `version` |
 | `sys-systemd-watch` | `cgroup_root`, `journal`, `problem_units`, `sample_sec`, `samples`, `summary`, `timestamp`, `top_cpu`, `top_io`, `top_memory`, `top_slices`, `unit_filter`, `verdict`, `version` |
 | `sys-cpu-triage` | `cpu_pct`, `cpu_temps`, `disks`, `gpus`, `load`, `memory`, `nvme_max_temp_c`, `psi`, `sample_sec`, `timestamp`, `turnover`, `verdict`, `version`, `workloads` |

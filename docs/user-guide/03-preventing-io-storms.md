@@ -63,6 +63,7 @@ Keeping `<lock_key>.lock` and `<lock_key>.meta` on tmpfs guarantees that checkin
 | `--dry-run` | mutually exclusive with `--status` | Print resolved device, lock file, env overrides, and command without locking or executing. |
 | `--json` | only with `--status` or `--dry-run` | Emit deterministic JSON (`sort_keys=True`). |
 | `--verbose` | flag | Log wait duration, resolved device, lock file, nice, and env overrides to `stderr`. |
+| `--version` | flag | Print `sys-io-guard 0.6.0` and exit. |
 | `-- COMMAND [ARGS...]` | required unless `--status`/`--dry-run` | Command executed directly via `subprocess.run` (no shell interpolation). |
 
 ### Exit Codes

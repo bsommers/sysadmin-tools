@@ -1,5 +1,5 @@
 ================================================================================================
-SYSADMIN-TOOLS v0.5.0 -- ASCII ARCHITECTURE & PIPELINE SCHEMATICS
+SYSADMIN-TOOLS v0.6.0 -- ASCII ARCHITECTURE & PIPELINE SCHEMATICS
 Zero third-party dependencies | Python 3.10+ stdlib only | Direct /proc & /sys hot paths
 ================================================================================================
 
@@ -14,7 +14,7 @@ Zero third-party dependencies | Python 3.10+ stdlib only | Direct /proc & /sys h
 |  | sys-investigate | | sys-io-guard| | sys-mem-watch | | sys-disk-hogs | | sys-crash-triage| |
 |  +--------+--------+ +------+------+ +-------+-------+ +-------+-------+ +--------+--------+ |
 |  +-----------------+ +-------------------+ +----------------+                                |
-|  |  sys-net-watch  | | sys-systemd-watch | | sys-cpu-triage |  (--diff-log JSONL trend diff) |
+|  |  sys-net-watch  | | sys-systemd-watch | | sys-cpu-triage |  (--append-log / --diff-log) |
 |  +--------+--------+ +---------+---------+ +-------+--------+                                |
 |           |                    |                   |                                         |
 |  $XDG_RUNTIME_DIR/sys-io-guard/ (tmpfs) or /tmp/  <-- advisory flock + .meta JSON            |

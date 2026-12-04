@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>sysadmin-tools v0.5.0 — Zero-Dependency Linux Telemetry &amp; Guard Suite</title>
+  <title>sysadmin-tools v0.6.0 — Zero-Dependency Linux Telemetry &amp; Guard Suite</title>
   <meta name="description" content="8 standalone Python 3.10+ stdlib CLIs reading /proc and /sys directly for CPU workload triage, I/O storms, memory/swap leaks, disk hogs, network drops, systemd cgroup pressure, and crash forensics.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="sysadmin-tools v0.5.0 — Zero-Dependency Linux Telemetry &amp; Guard Suite">
+  <meta property="og:title" content="sysadmin-tools v0.6.0 — Zero-Dependency Linux Telemetry &amp; Guard Suite">
   <meta property="og:description" content="8 standalone Python 3.10+ stdlib CLIs reading /proc and /sys directly for CPU workload triage, I/O storms, memory/swap leaks, disk hogs, network drops, systemd cgroup pressure, and crash forensics.">
   <meta property="og:image" content="assets/logo.png">
   <meta property="og:url" content="https://bsommers.github.io/sysadmin-tools/">
@@ -744,7 +744,7 @@
     <div class="container topbar-inner">
       <a class="brand-mini" href="#top">
         <img src="assets/icon.svg" alt="sysadmin-tools icon">
-        <span>sysadmin-tools // v0.5.0</span>
+        <span>sysadmin-tools // v0.6.0</span>
       </a>
       <nav class="nav-links" aria-label="Primary navigation">
         <a href="#cli-explorer">CLI Explorer</a>
@@ -778,8 +778,8 @@
           <div class="stat-pills" aria-label="Suite metrics">
             <span class="stat-pill">8 Standalone CLIs</span>
             <span class="stat-pill emerald">0 Runtime Deps</span>
-            <span class="stat-pill">v0.5.0</span>
-            <span class="stat-pill emerald">179 Tests Passing</span>
+            <span class="stat-pill">v0.6.0</span>
+            <span class="stat-pill emerald">206 Tests Passing</span>
           </div>
           <div class="cta-row">
             <a class="btn" href="#cli-explorer">Explore 8 CLIs</a>
@@ -831,7 +831,7 @@
       </div>
 
       <div class="cli-grid" id="cli-grid">
-        <article class="hud-card cli-card" data-category="Live Diagnostics" data-search="sys-investigate cpu load i/o psi gpu nvme thermal pid tree diff-log diff-baseline diff-window append-log watch progress-check no-statvfs json markdown">
+        <article class="hud-card cli-card" data-category="Live Diagnostics" data-search="sys-investigate cpu load i/o psi gpu nvme thermal pid tree diff-log diff-baseline diff-window glob mem-watch append-log watch progress-check no-statvfs json markdown version">
           <div class="cli-head">
             <img class="cli-icon" src="assets/icons/icon-investigate.svg" alt="sys-investigate icon">
             <div class="cli-title-wrap">
@@ -840,7 +840,7 @@
             </div>
           </div>
           <p class="cli-purpose">
-            Diagnoses CPU/load spikes, storage I/O stalls, PSI pressure, NVMe thermals, GPU/cgroup contention, and per-PID trees directly from <code>/proc</code> and <code>/sys</code> — plus offline JSONL trend diffing.
+            Diagnoses CPU/load spikes, storage I/O stalls, PSI pressure, NVMe thermals, GPU/cgroup contention, and per-PID trees directly from <code>/proc</code> and <code>/sys</code> — plus offline JSONL trend diffing across globs and <code>sys-mem-watch</code> logs.
           </p>
           <div class="cli-meta-block">
             <strong>Key flags:</strong>
@@ -855,6 +855,7 @@
               <span class="flag-chip">--diff-baseline PATH</span>
               <span class="flag-chip">--diff-window N</span>
               <span class="flag-chip">--exit-on-issue</span>
+              <span class="flag-chip">--version</span>
             </div>
           </div>
           <div class="cli-meta-block">
@@ -866,7 +867,7 @@
           </div>
         </article>
 
-        <article class="hud-card cli-card" data-category="Live Diagnostics" data-search="sys-cpu-triage cpu workload productivity xargs parallel batch turnover log growth hwmon temp no-file-stat min-cpu watch markdown json exit-on-issue">
+        <article class="hud-card cli-card" data-category="Live Diagnostics" data-search="sys-cpu-triage cpu workload productivity xargs parallel batch turnover log growth hwmon temp no-file-stat min-cpu watch markdown json append-log exit-on-issue version">
           <div class="cli-head">
             <img class="cli-icon" src="assets/icons/icon-cpu-triage.svg" alt="sys-cpu-triage icon">
             <div class="cli-title-wrap">
@@ -885,9 +886,11 @@
               <span class="flag-chip">--min-cpu PCT</span>
               <span class="flag-chip">--watch [N]</span>
               <span class="flag-chip">--no-file-stat</span>
+              <span class="flag-chip">--append-log PATH</span>
               <span class="flag-chip">--markdown</span>
               <span class="flag-chip">--json</span>
               <span class="flag-chip">--exit-on-issue</span>
+              <span class="flag-chip">--version</span>
             </div>
           </div>
           <div class="cli-meta-block">
@@ -899,7 +902,7 @@
           </div>
         </article>
 
-        <article class="hud-card cli-card" data-category="I/O &amp; Storage" data-search="sys-io-guard flock serialize cargo build jobs nice block device proc mounts lock-key timeout status dry-run json">
+        <article class="hud-card cli-card" data-category="I/O &amp; Storage" data-search="sys-io-guard flock serialize cargo build jobs nice block device proc mounts lock-key timeout status dry-run json version">
           <div class="cli-head">
             <img class="cli-icon" src="assets/icons/icon-io-guard.svg" alt="sys-io-guard icon">
             <div class="cli-title-wrap">
@@ -921,6 +924,7 @@
               <span class="flag-chip">--status</span>
               <span class="flag-chip">--dry-run</span>
               <span class="flag-chip">--json</span>
+              <span class="flag-chip">--version</span>
             </div>
           </div>
           <div class="cli-meta-block">
@@ -932,7 +936,7 @@
           </div>
         </article>
 
-        <article class="hud-card cli-card" data-category="Live Diagnostics" data-search="sys-mem-watch rss swap growth reclaim kswapd psi oom score memory meminfo vmstat watch append-log exit-on-issue">
+        <article class="hud-card cli-card" data-category="Live Diagnostics" data-search="sys-mem-watch rss swap growth reclaim kswapd psi oom score memory meminfo vmstat watch append-log exit-on-issue version">
           <div class="cli-head">
             <img class="cli-icon" src="assets/icons/icon-mem-watch.svg" alt="sys-mem-watch icon">
             <div class="cli-title-wrap">
@@ -953,6 +957,7 @@
               <span class="flag-chip">--json</span>
               <span class="flag-chip">--markdown</span>
               <span class="flag-chip">--exit-on-issue</span>
+              <span class="flag-chip">--version</span>
             </div>
           </div>
           <div class="cli-meta-block">
@@ -964,7 +969,7 @@
           </div>
         </article>
 
-        <article class="hud-card cli-card" data-category="I/O &amp; Storage" data-search="sys-disk-hogs scandir disk usage cache target node_modules git hardlinks one-file-system cross-mounts no-statvfs">
+        <article class="hud-card cli-card" data-category="I/O &amp; Storage" data-search="sys-disk-hogs scandir disk usage cache target node_modules git hardlinks one-file-system cross-mounts no-statvfs version">
           <div class="cli-head">
             <img class="cli-icon" src="assets/icons/icon-disk-hogs.svg" alt="sys-disk-hogs icon">
             <div class="cli-title-wrap">
@@ -986,6 +991,7 @@
               <span class="flag-chip">--cross-mounts</span>
               <span class="flag-chip">--no-statvfs</span>
               <span class="flag-chip">--json</span>
+              <span class="flag-chip">--version</span>
             </div>
           </div>
           <div class="cli-meta-block">
@@ -997,7 +1003,7 @@
           </div>
         </article>
 
-        <article class="hud-card cli-card" data-category="Post-Crash Forensics" data-search="sys-crash-triage boot reboot panic mce gpu hang pstore kdump amd fch nul gaps journalctl no-journalctl show-steps">
+        <article class="hud-card cli-card" data-category="Post-Crash Forensics" data-search="sys-crash-triage boot reboot panic mce gpu hang pstore kdump amd fch nul gaps journalctl no-journalctl show-steps append-log version">
           <div class="cli-head">
             <img class="cli-icon" src="assets/icons/icon-crash-triage.svg" alt="sys-crash-triage icon">
             <div class="cli-title-wrap">
@@ -1019,6 +1025,7 @@
               <span class="flag-chip">--show-steps</span>
               <span class="flag-chip">--append-log PATH</span>
               <span class="flag-chip">--exit-on-issue</span>
+              <span class="flag-chip">--version</span>
             </div>
           </div>
           <div class="cli-meta-block">
@@ -1030,7 +1037,7 @@
           </div>
         </article>
 
-        <article class="hud-card cli-card" data-category="Network &amp; Services" data-search="sys-net-watch nic rx tx drops errors tcp retransmits socket leaks time_wait close_wait softnet_stat proc net iface samples">
+        <article class="hud-card cli-card" data-category="Network &amp; Services" data-search="sys-net-watch nic rx tx drops errors tcp retransmits socket leaks time_wait close_wait softnet_stat proc net iface samples append-log version">
           <div class="cli-head">
             <img class="cli-icon" src="assets/icons/icon-net-watch.svg" alt="sys-net-watch icon">
             <div class="cli-title-wrap">
@@ -1050,6 +1057,7 @@
               <span class="flag-chip">--top N</span>
               <span class="flag-chip">--json</span>
               <span class="flag-chip">--markdown</span>
+              <span class="flag-chip">--append-log PATH</span>
               <span class="flag-chip">--exit-on-issue</span>
               <span class="flag-chip">--version</span>
             </div>
@@ -1063,7 +1071,7 @@
           </div>
         </article>
 
-        <article class="hud-card cli-card" data-category="Network &amp; Services" data-search="sys-systemd-watch systemd cgroup v2 cpu memory io psi throttling crash loop journal burst unit cgroup-root">
+        <article class="hud-card cli-card" data-category="Network &amp; Services" data-search="sys-systemd-watch systemd cgroup v2 cpu memory io psi throttling crash loop journal burst unit cgroup-root append-log version">
           <div class="cli-head">
             <img class="cli-icon" src="assets/icons/icon-systemd-watch.svg" alt="sys-systemd-watch icon">
             <div class="cli-title-wrap">
@@ -1084,7 +1092,9 @@
               <span class="flag-chip">--cgroup-root PATH</span>
               <span class="flag-chip">--json</span>
               <span class="flag-chip">--markdown</span>
+              <span class="flag-chip">--append-log PATH</span>
               <span class="flag-chip">--exit-on-issue</span>
+              <span class="flag-chip">--version</span>
             </div>
           </div>
           <div class="cli-meta-block">
@@ -1191,17 +1201,17 @@ sys-systemd-watch --interval 1 --samples 2 --top 10 --exit-on-issue</pre>
         </article>
 
         <article class="hud-card recipe-card">
-          <h3>5. Enable User <code>systemd</code> 5-Minute Sampler</h3>
-          <p>Install the low-overhead oneshot unit from <code>packaging/systemd/</code> (<code>Nice=10</code>, <code>MemoryMax=128M</code>, <code>--no-statvfs</code>).</p>
+          <h3>5. Enable User <code>systemd</code> 5-Minute Samplers</h3>
+          <p>Install the 3 low-overhead oneshot units from <code>packaging/systemd/</code> (<code>investigate</code>, <code>cpu-triage</code>, <code>mem-watch</code>; <code>Nice=10</code>, <code>MemoryMax=128M</code>).</p>
           <div class="terminal-box">
             <button class="copy-btn" type="button" data-copy="mkdir -p ~/.config/systemd/user
-cp packaging/systemd/sys-investigate-sampler.{service,timer} ~/.config/systemd/user/
+cp packaging/systemd/sys-{investigate,cpu-triage,mem-watch}-sampler.{service,timer} ~/.config/systemd/user/
 systemctl --user daemon-reload
-systemctl --user enable --now sys-investigate-sampler.timer">Copy</button>
+systemctl --user enable --now sys-investigate-sampler.timer sys-cpu-triage-sampler.timer sys-mem-watch-sampler.timer">Copy</button>
             <pre>mkdir -p ~/.config/systemd/user
-cp packaging/systemd/sys-investigate-sampler.{service,timer} ~/.config/systemd/user/
+cp packaging/systemd/sys-{investigate,cpu-triage,mem-watch}-sampler.{service,timer} ~/.config/systemd/user/
 systemctl --user daemon-reload
-systemctl --user enable --now sys-investigate-sampler.timer</pre>
+systemctl --user enable --now sys-investigate-sampler.timer sys-cpu-triage-sampler.timer sys-mem-watch-sampler.timer</pre>
           </div>
         </article>
 
@@ -1277,12 +1287,12 @@ sys-disk-hogs . --top 15 --no-statvfs</pre>
         <a class="hud-card doc-card" href="https://github.com/bsommers/sysadmin-tools/blob/main/packaging/systemd/README.md" rel="noopener">
           <span class="doc-tag">Automation</span>
           <h3>systemd Sampler Templates</h3>
-          <p>User-level timer and service templates for periodic <code>sys-investigate</code> JSONL sampling.</p>
+          <p>User-level timer and service templates for periodic <code>sys-investigate</code>, <code>sys-cpu-triage</code>, and <code>sys-mem-watch</code> JSONL sampling.</p>
         </a>
         <a class="hud-card doc-card" href="https://github.com/bsommers/sysadmin-tools/blob/main/CHANGELOG.md" rel="noopener">
           <span class="doc-tag">Releases</span>
           <h3>CHANGELOG</h3>
-          <p>Version-by-version release notes from initial suite through v0.5.0.</p>
+          <p>Version-by-version release notes from initial suite through v0.6.0.</p>
         </a>
       </div>
     </section>
@@ -1290,7 +1300,7 @@ sys-disk-hogs . --top 15 --no-statvfs</pre>
 
   <footer>
     <div class="container footer-inner">
-      <span>sysadmin-tools v0.5.0 · Python 3.10+ stdlib only · Zero external runtime dependencies</span>
+      <span>sysadmin-tools v0.6.0 · Python 3.10+ stdlib only · Zero external runtime dependencies</span>
       <span>
         <a href="https://github.com/bsommers/sysadmin-tools" rel="noopener">GitHub</a> ·
         <a href="README.md">Docs</a> ·

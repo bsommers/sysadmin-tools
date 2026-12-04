@@ -22,8 +22,8 @@ sys-net-watch --iface eno1,lo --samples 3 --interval 0.5
 # Single snapshot of socket queues/states without sleeping
 sys-net-watch --samples 1
 
-# Automated alerting (exits 3 when status != HEALTHY)
-sys-net-watch --exit-on-issue --json | jq '.verdict'
+# Automated alerting + JSONL telemetry logging (exits 3 when status != HEALTHY)
+sys-net-watch --append-log /var/tmp/sys-net-watch.jsonl --exit-on-issue --json | jq '.verdict'
 sys-net-watch --markdown
 ```
 
@@ -37,9 +37,10 @@ sys-net-watch --markdown
 | `--top N` | `1..100` (default `8`) | `SYS_NET_WATCH_TOP` | Maximum interface and softnet CPU rows to display. |
 | `--json` | flag (mutually exclusive with `--markdown`) | — | Emit deterministic JSON (`sort_keys=True`) to `stdout`. |
 | `--markdown` | flag (mutually exclusive with `--json`) | — | Emit Markdown report to `stdout`. |
+| `--append-log PATH` | file path | — | Append report as a compact JSONL line to `PATH` (creates parent dirs automatically). |
 | `--exit-on-issue` | flag | — | Exit with code `3` when verdict status is not `HEALTHY`. |
 | `--verbose` | flag | — | Print effective configuration to `stderr`. |
-| `--version` | flag | — | Print `sys-net-watch 0.5.0` and exit. |
+| `--version` | flag | — | Print `sys-net-watch 0.6.0` and exit. |
 
 ### What Each Section Measures
 
@@ -74,8 +75,8 @@ sys-systemd-watch
 sys-systemd-watch --unit docker --samples 3 --interval 1.0
 sys-systemd-watch --unit '*.service' --top 15
 
-# Custom cgroup root (e.g., container or fixture testing) and alert exit code
-sys-systemd-watch --cgroup-root /sys/fs/cgroup --exit-on-issue --json | jq '.verdict'
+# Custom cgroup root (e.g., container or fixture testing), JSONL logging, and alert exit code
+sys-systemd-watch --cgroup-root /sys/fs/cgroup --append-log /var/tmp/sys-systemd-watch.jsonl --exit-on-issue --json | jq '.verdict'
 sys-systemd-watch --markdown
 ```
 
@@ -90,9 +91,10 @@ sys-systemd-watch --markdown
 | `--cgroup-root PATH` | path (default `/sys/fs/cgroup`) | — | Cgroup v2 root directory to inspect. |
 | `--json` | flag (mutually exclusive with `--markdown`) | — | Emit deterministic JSON (`sort_keys=True`) to `stdout`. |
 | `--markdown` | flag (mutually exclusive with `--json`) | — | Emit Markdown report to `stdout`. |
+| `--append-log PATH` | file path | — | Append report as a compact JSONL line to `PATH` (creates parent dirs automatically). |
 | `--exit-on-issue` | flag | — | Exit with code `3` when verdict status is not `HEALTHY`. |
 | `--verbose` | flag | — | Print effective configuration to `stderr`. |
-| `--version` | flag | — | Print `sys-systemd-watch 0.5.0` and exit. |
+| `--version` | flag | — | Print `sys-systemd-watch 0.6.0` and exit. |
 
 ### Verdict Statuses (Priority Order)
 

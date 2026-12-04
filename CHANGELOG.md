@@ -4,17 +4,22 @@ All notable changes to `sysadmin-tools` are documented in this file.
 
 The format adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [v0.6.0] - 2026-12-03
 
 ### Added
 - **`sys-cpu-triage` CLI** (`src/sysadmin_tools/sys_cpu_triage.py`): zero-dependency, zero-subprocess `/proc` and `/sys` CPU workload triage CLI that normalizes interpreter/script invocations, groups sibling batch workers (`xargs -P`, `parallel -j`, `make`, `ninja`, `cargo`, `pytest`, `cursor-agent`, `claude`), inspects mount-safe output log growth and process turnover (`--no-file-stat` opt-out), reads CPU package (`k10temp`/`coretemp`/`thermal_zone*`) and NVMe temperatures + AMD GPU busy percentages, and classifies each group (`YES`, `LIKELY`, `SUSPICIOUS`, `THRASHING`, `STALLED`) alongside the host verdict (`bottleneck`, `productivity`, `oversubscribed`).
-- **Tests for `sys-cpu-triage`**: 9 unit tests (`tests/unit/test_sys_cpu_triage.py`) and 4 live smoke tests (`tests/smoke/test_cpu_triage_smoke.py`), bringing total verified test coverage to **179 tests** (`152` unit, `27` smoke).
+- **JSONL Telemetry & Offline Diff Parity**:
+  - Added `--append-log PATH` to `sys-net-watch`, `sys-systemd-watch`, and `sys-cpu-triage` (now supported across all 6 telemetry CLIs: `sys-investigate`, `sys-mem-watch`, `sys-crash-triage`, `sys-net-watch`, `sys-systemd-watch`, `sys-cpu-triage`).
+  - Extended `sys-investigate --diff-log` / `--diff-baseline` to support multi-file glob patterns (chronologically sorted across rotated logs) and `sys-mem-watch` JSONL logs (`psi.some.avg10`, `swap_used_pct` / `mem_psi_some10` degradation signals, `source_tool` detection, and recurring `mem_grower_comms` / `oom_risk_comms`).
+- **Universal `--version` & JSON Version Parity**: added `--version` across all 8 CLIs and top-level `"version": "0.6.0"` in JSON outputs (`sys-cpu-triage`, `sys-mem-watch`, `sys-disk-hogs`, `sys-crash-triage`, `sys-net-watch`, `sys-systemd-watch`, `sys-io-guard` `--status`/`--dry-run` payloads, and `sys-investigate --diff-log`).
+- **Additional User Systemd Sampler Templates** (`packaging/systemd/`): added `sys-cpu-triage-sampler.{service,timer}` and `sys-mem-watch-sampler.{service,timer}` alongside `sys-investigate-sampler.{service,timer}` and updated `packaging/systemd/README.md`.
+- **Expanded Test Coverage**: added unit and live smoke tests across all 8 CLIs and packaging templates, bringing total verified coverage to **206 tests** (`171` unit, `35` smoke via `./scripts/verify.sh`).
 - **Documentation, Icon & Showcase Sync**:
-  - Added Chapter 8 ([`08-cpu-workload-triage.md`](docs/user-guide/08-cpu-workload-triage.md)) to the User's Guide and synchronized root `README.md`, `docs/{README,purpose,architecture,running,how-to,BUILDSPEC}.md`, `docs/user-guide/{README,01,06,07}.md`, and `docs/diagrams/*`.
-  - Added `icon-cpu-triage.svg` (`64x64`), expanded `architecture-overview.svg` (`1120x570`), and updated hero banner, workflow graphic, and GitHub Pages showcase (`docs/index.html`) for all 8 standalone CLIs (`179` tests).
+  - Added Chapter 8 ([`08-cpu-workload-triage.md`](docs/user-guide/08-cpu-workload-triage.md)) to the User's Guide and synchronized root `README.md`, `docs/{README,purpose,architecture,running,how-to,BUILDSPEC}.md`, `docs/user-guide/*`, and `docs/diagrams/*`.
+  - Added `icon-cpu-triage.svg` (`64x64`), expanded `architecture-overview.svg` (`1120x570`), and updated hero banner, workflow graphic, and GitHub Pages showcase (`docs/index.html`) for all 8 standalone CLIs (`206` tests).
 
 ### Changed
-- Updated `pyproject.toml`, `scripts/install.sh`, `scripts/render_assets.py`, and `tests/unit/test_packaging_templates.py` to package, install, and validate all 8 standalone CLIs.
+- Updated `pyproject.toml`, `src/sysadmin_tools/__init__.py`, `scripts/install.sh`, `scripts/render_assets.py`, and `tests/unit/test_packaging_templates.py` to package, install, and validate all 8 standalone CLIs at `v0.6.0`.
 
 ## [v0.5.0] - 2026-11-24
 

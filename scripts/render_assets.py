@@ -209,7 +209,7 @@ def render_hero_banner() -> str:
         (366, 172, "8 STANDALONE CLIs", CYAN),
         (552, 178, "PURE /proc + /sys", SKY),
         (744, 178, "ZERO RUNTIME DEPS", EMERALD),
-        (936, 218, "v0.5.0 · 179 TESTS PASS", EMERALD),
+        (936, 218, "v0.6.0 · 206 TESTS PASS", EMERALD),
     ]
     pill_svg = []
     for px, pw, label, accent in pills:

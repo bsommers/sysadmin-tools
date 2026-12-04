@@ -6,11 +6,11 @@
 
 <br />
 
-![Version](https://img.shields.io/badge/version-v0.5.0-00e5ff?style=for-the-badge&labelColor=050811)
+![Version](https://img.shields.io/badge/version-v0.6.0-00e5ff?style=for-the-badge&labelColor=050811)
 ![Python](https://img.shields.io/badge/python-3.10%2B-38bdf8?style=for-the-badge&labelColor=050811)
 ![Dependencies](https://img.shields.io/badge/runtime%20deps-0%20stdlib%20only-00ff9d?style=for-the-badge&labelColor=050811)
 ![CLIs](https://img.shields.io/badge/standalone%20CLIs-8-0284c7?style=for-the-badge&labelColor=050811)
-![Tests](https://img.shields.io/badge/tests-179%20passing-00ff9d?style=for-the-badge&labelColor=050811)
+![Tests](https://img.shields.io/badge/tests-206%20passing-00ff9d?style=for-the-badge&labelColor=050811)
 
 **Zero-dependency Linux sysadmin investigation, CPU workload triage, I/O serialization, memory/disk/network/systemd auditing, and post-crash forensics CLIs — engineered to stay responsive when disks are 99%+ saturated.**
 
@@ -26,7 +26,7 @@ All eight CLIs are **100% self-contained Python 3.10+ standard-library scripts**
 
 | Icon | CLI | Purpose | User's Guide |
 | :---: | :--- | :--- | :--- |
-| <img src="docs/assets/icons/icon-investigate.svg" width="32" height="32" alt="sys-investigate icon" /> | **`sys-investigate`** | Live two-snapshot CPU/load/PSI/disk/NVMe-thermal investigator, productivity classifier, mount & cgroup attribution, `--progress-check`, `--diagnose-pid`, and offline `--diff-log` JSONL trend differ | [Ch. 2: Live System Investigation](docs/user-guide/02-live-system-investigation.md) |
+| <img src="docs/assets/icons/icon-investigate.svg" width="32" height="32" alt="sys-investigate icon" /> | **`sys-investigate`** | Live two-snapshot CPU/load/PSI/disk/NVMe-thermal investigator, productivity classifier, mount & cgroup attribution, `--progress-check`, `--diagnose-pid`, and offline `--diff-log` JSONL trend differ (glob & `sys-mem-watch` aware) | [Ch. 2: Live System Investigation](docs/user-guide/02-live-system-investigation.md) |
 | <img src="docs/assets/icons/icon-cpu-triage.svg" width="32" height="32" alt="sys-cpu-triage icon" /> | **`sys-cpu-triage`** | Groups active CPU consumers by normalized workload & batch launcher (`xargs`/`parallel`/`make`/`cargo`), inspects mount-safe log/file growth & turnover, reads CPU/NVMe thermals, and classifies workload productivity | [Ch. 8: CPU Workload Triage](docs/user-guide/08-cpu-workload-triage.md) |
 | <img src="docs/assets/icons/icon-io-guard.svg" width="32" height="32" alt="sys-io-guard icon" /> | **`sys-io-guard`** | Per-disk `fcntl.flock` build serializer (locks stored on tmpfs/root) with `CARGO_BUILD_JOBS` cap and `nice` throttling to prevent SSD writeback collapse | [Ch. 3: Preventing I/O Storms](docs/user-guide/03-preventing-io-storms.md) |
 | <img src="docs/assets/icons/icon-mem-watch.svg" width="32" height="32" alt="sys-mem-watch icon" /> | **`sys-mem-watch`** | Pure `/proc` two-snapshot RSS/swap growth, reclaim/PSI, and OOM-risk investigator with fastest-grower tracking and 5-status classifier | [Ch. 4: Memory & Disk Auditing](docs/user-guide/04-memory-and-disk-auditing.md) |
@@ -58,7 +58,7 @@ All eight CLIs are **100% self-contained Python 3.10+ standard-library scripts**
 ### Install & Verify
 
 ```bash
-# 1. Verify syntax, unit tests (152), and live smoke tests (27)
+# 1. Verify syntax, unit tests (171), and live smoke tests (35)
 ./scripts/verify.sh
 
 # 2. Install standalone executable copies into ~/.local/bin (root NVMe safe)
@@ -80,8 +80,9 @@ sys-investigate --diagnose-pid 12345 --interval 2
 sys-cpu-triage --interval 2 --markdown
 sys-cpu-triage --watch 3 --interval 2 --no-file-stat --exit-on-issue
 
-# Diff trends across recorded --append-log JSONL telemetry offline
+# Diff trends across recorded --append-log JSONL telemetry offline (supports globs & sys-mem-watch logs)
 sys-investigate --diff-log ~/.local/state/sysadmin-tools/investigate.jsonl --diff-window 5
+sys-investigate --diff-log "~/.local/state/sysadmin-tools/mem-watch*.jsonl" --diff-window 5
 sys-investigate --diff-log after.jsonl --diff-baseline before.jsonl --json
 
 # Serialize concurrent Rust/C++ builds per physical SSD
@@ -112,15 +113,15 @@ sys-systemd-watch --interval 1 --samples 2 --top 10
 | CLI | Key Flags | Exit Codes |
 | :--- | :--- | :--- |
 | `sys-investigate` | `--interval`, `--top`, `--json \| --markdown`, `--watch [COUNT]`, `--progress-check`, `--diagnose-pid PID`, `--no-statvfs`, `--append-log PATH`, `--diff-log PATH`, `--diff-baseline PATH`, `--diff-window N`, `--exit-on-issue`, `--verbose`, `--version` | `0` ok, `1` error, `2` usage, `3` issue |
-| `sys-cpu-triage` | `--interval`, `--top`, `--min-cpu`, `--json \| --markdown`, `--watch [COUNT]`, `--no-file-stat`, `--exit-on-issue`, `--verbose`, `--version` | `0` ok, `1` error, `2` usage, `3` issue, `130` Ctrl-C |
-| `sys-io-guard` | `--path DIR`, `--lock-key NAME`, `--lock-dir DIR`, `--timeout SEC`, `--cargo-jobs N`, `--nice N`, `--env KEY=VAL`, `--status \| --dry-run`, `--json`, `--verbose`, `-- CMD...` | child rc, `0` ok, `1` error, `2` usage, `4` lock busy |
-| `sys-mem-watch` | `--interval`, `--top`, `--json \| --markdown`, `--watch [COUNT]`, `--append-log PATH`, `--exit-on-issue`, `--verbose` | `0` ok, `1` error, `2` usage, `3` issue |
-| `sys-disk-hogs` | `[paths ...]`, `--top`, `--depth`, `--min-mib`, `--min-file-mib`, `--one-file-system \| --cross-mounts`, `--no-statvfs`, `--json \| --markdown`, `--verbose` | `0` ok, `1` error, `2` usage |
-| `sys-crash-triage` | `--boot N`, `--boots-history N`, `--tail-lines N`, `--no-journalctl`, `--journal-timeout SEC`, `--show-steps`, `--json \| --markdown`, `--append-log PATH`, `--exit-on-issue`, `--verbose` | `0` ok, `1` error, `2` usage, `3` issue |
-| `sys-net-watch` | `--interval`, `--samples N`, `--iface IFACE`, `--top`, `--json \| --markdown`, `--exit-on-issue`, `--verbose`, `--version` | `0` ok, `1` error, `2` usage, `3` issue |
-| `sys-systemd-watch` | `--interval`, `--samples N`, `--top`, `--unit PATTERN`, `--cgroup-root PATH`, `--json \| --markdown`, `--exit-on-issue`, `--verbose`, `--version` | `0` ok, `1` error, `2` usage, `3` issue |
+| `sys-cpu-triage` | `--interval`, `--top`, `--min-cpu`, `--json \| --markdown`, `--watch [COUNT]`, `--no-file-stat`, `--append-log PATH`, `--exit-on-issue`, `--verbose`, `--version` | `0` ok, `1` error, `2` usage, `3` issue, `130` Ctrl-C |
+| `sys-io-guard` | `--path DIR`, `--lock-key NAME`, `--lock-dir DIR`, `--timeout SEC`, `--cargo-jobs N`, `--nice N`, `--env KEY=VAL`, `--status \| --dry-run`, `--json`, `--verbose`, `--version`, `-- CMD...` | child rc, `0` ok, `1` error, `2` usage, `4` lock busy |
+| `sys-mem-watch` | `--interval`, `--top`, `--json \| --markdown`, `--watch [COUNT]`, `--append-log PATH`, `--exit-on-issue`, `--verbose`, `--version` | `0` ok, `1` error, `2` usage, `3` issue |
+| `sys-disk-hogs` | `[paths ...]`, `--top`, `--depth`, `--min-mib`, `--min-file-mib`, `--one-file-system \| --cross-mounts`, `--no-statvfs`, `--json \| --markdown`, `--verbose`, `--version` | `0` ok, `1` error, `2` usage |
+| `sys-crash-triage` | `--boot N`, `--boots-history N`, `--tail-lines N`, `--no-journalctl`, `--journal-timeout SEC`, `--show-steps`, `--json \| --markdown`, `--append-log PATH`, `--exit-on-issue`, `--verbose`, `--version` | `0` ok, `1` error, `2` usage, `3` issue |
+| `sys-net-watch` | `--interval`, `--samples N`, `--iface IFACE`, `--top`, `--json \| --markdown`, `--append-log PATH`, `--exit-on-issue`, `--verbose`, `--version` | `0` ok, `1` error, `2` usage, `3` issue |
+| `sys-systemd-watch` | `--interval`, `--samples N`, `--top`, `--unit PATTERN`, `--cgroup-root PATH`, `--json \| --markdown`, `--append-log PATH`, `--exit-on-issue`, `--verbose`, `--version` | `0` ok, `1` error, `2` usage, `3` issue |
 
-Ready-to-install user systemd sampler templates live in [`packaging/systemd/`](packaging/systemd/README.md) and automated local verification runs in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). See [docs/running.md](docs/running.md) for full option tables, environment variable precedence, and output schemas.
+Ready-to-install user systemd sampler templates (`sys-investigate-sampler`, `sys-cpu-triage-sampler`, `sys-mem-watch-sampler`) live in [`packaging/systemd/`](packaging/systemd/README.md) and automated local verification runs in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). See [docs/running.md](docs/running.md) for full option tables, environment variable precedence, and output schemas.
 
 ---
 
@@ -138,7 +139,7 @@ Ready-to-install user systemd sampler templates live in [`packaging/systemd/`](p
 | [**Diagrams Catalog**](docs/diagrams/README.md) | Multi-format ASCII, Mermaid (`.mmd`), and native draw.io (`.drawio`) schematics |
 | [**As-Built Buildspec**](docs/BUILDSPEC.md) | Authoritative module contracts, invariants, and verified test baselines |
 | [**Engineering Notes**](docs/NOTES.md) | Incident archaeology and kernel/procfs gotchas discovered during live testing |
-| [**Changelog**](CHANGELOG.md) | Release history from `v0.1.0` through `v0.5.0` |
+| [**Changelog**](CHANGELOG.md) | Release history from `v0.1.0` through `v0.6.0` |
 
 ---
 

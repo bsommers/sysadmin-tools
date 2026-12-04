@@ -108,7 +108,7 @@ fi
 
 ## 3. Append-Only JSONL Telemetry & Systemd User Timers
 
-`sys-investigate`, `sys-mem-watch`, and `sys-crash-triage` all support `--append-log PATH`, writing one compact JSON object per line and creating parent directories automatically.
+All six telemetry CLIs (`sys-investigate`, `sys-mem-watch`, `sys-crash-triage`, `sys-net-watch`, `sys-systemd-watch`, and `sys-cpu-triage`) support `--append-log PATH`, writing one compact JSON object per line (each including `"version": "0.6.0"`) and creating parent directories automatically.
 
 ### Querying & Diffing JSONL Logs (`jq` + `--diff-log`)
 
@@ -116,24 +116,37 @@ fi
 # Find every recorded incident window in a JSONL telemetry log
 jq -c 'select(.verdict.is_issue == true) | {ts: .timestamp, b: .verdict.bottleneck, p: .verdict.productivity, dirty: .memory.dirty_gib}' ~/.local/state/sysadmin-tools/investigate.jsonl
 
-# Offline trend summary and sliding-window diff
+# Offline trend summary and sliding-window diff (supports multi-file globs and sys-mem-watch JSONL logs)
 sys-investigate --diff-log ~/.local/state/sysadmin-tools/investigate.jsonl --diff-window 5
+sys-investigate --diff-log ~/.local/state/sysadmin-tools/mem-watch.jsonl --diff-window 5
 ```
 
-### Setting Up the Packaged Systemd User Timer (`packaging/systemd/`)
+### Setting Up the Packaged Systemd User Timers (`packaging/systemd/`)
 
-Ready-to-use user unit templates live in [`packaging/systemd/`](../../packaging/systemd/README.md) (`Nice=10`, `IOSchedulingClass=best-effort`, `MemoryMax=128M`, `--no-statvfs`, writing to `~/.local/state/sysadmin-tools/investigate.jsonl` every 5 minutes):
+Three ready-to-use user unit pairs live in [`packaging/systemd/`](../../packaging/systemd/README.md) (`Nice=10`, `IOSchedulingClass=best-effort`, `TimeoutStartSec=30`, `MemoryMax=128M`, firing every 5 minutes via `OnBootSec=2min` / `OnUnitActiveSec=5min`):
+
+| Unit Pair | Output JSONL | Notes |
+|---|---|---|
+| `sys-investigate-sampler.service` / `.timer` | `~/.local/state/sysadmin-tools/investigate.jsonl` | Uses `--no-statvfs` so mounted storage stalls never block sampling. |
+| `sys-cpu-triage-sampler.service` / `.timer` | `~/.local/state/sysadmin-tools/cpu-triage.jsonl` | Uses `--no-file-stat` to skip stdout/stderr log `stat()` and tail reads. |
+| `sys-mem-watch-sampler.service` / `.timer` | `~/.local/state/sysadmin-tools/mem-watch.jsonl` | Captures `/proc/meminfo`, PSI, zram, and top memory consumers. |
+
+Install and enable whichever sampler pair(s) you need (or all three):
 
 ```bash
 mkdir -p ~/.config/systemd/user
-cp packaging/systemd/sys-investigate-sampler.service ~/.config/systemd/user/
-cp packaging/systemd/sys-investigate-sampler.timer ~/.config/systemd/user/
+cp packaging/systemd/sys-investigate-sampler.service packaging/systemd/sys-investigate-sampler.timer ~/.config/systemd/user/
+cp packaging/systemd/sys-cpu-triage-sampler.service packaging/systemd/sys-cpu-triage-sampler.timer ~/.config/systemd/user/
+cp packaging/systemd/sys-mem-watch-sampler.service packaging/systemd/sys-mem-watch-sampler.timer ~/.config/systemd/user/
 systemctl --user daemon-reload
-systemctl --user enable --now sys-investigate-sampler.timer
-systemctl --user list-timers sys-investigate-sampler.timer
+systemctl --user enable --now \
+  sys-investigate-sampler.timer \
+  sys-cpu-triage-sampler.timer \
+  sys-mem-watch-sampler.timer
+systemctl --user list-timers 'sys-*-sampler.timer'
 ```
 
-> **Tip:** Pair this with a simple `logrotate` rule (or periodic truncation) for `~/.local/state/sysadmin-tools/investigate.jsonl` so long-running telemetry stays bounded, and run `./scripts/verify.sh` locally to mirror [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml).
+> **Tip:** Pair these with a simple `logrotate` rule (or periodic truncation) for `~/.local/state/sysadmin-tools/*.jsonl` (note that `sys-investigate --diff-log` supports rotated multi-file globs like `'~/.local/state/sysadmin-tools/investigate*.jsonl'`), and run `./scripts/verify.sh` locally to mirror [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml).
 
 ---
 

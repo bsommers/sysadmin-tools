@@ -39,6 +39,7 @@ sys-crash-triage --append-log /var/tmp/sys-crash-triage.jsonl --exit-on-issue
 | `--append-log PATH` | file path | Append one JSONL record per run. |
 | `--exit-on-issue` | flag | Exit with code `3` when an unclean crash/reset or fatal fault is detected (`status` not in `CLEAN_REBOOT`, `INSUFFICIENT_DATA`). |
 | `--verbose` | flag | Print diagnostic warnings (e.g., `journalctl` permission or timeout warnings) to `stderr`. |
+| `--version` | flag | Print `sys-crash-triage 0.6.0` and exit. |
 
 **Exit codes:** `0` clean reboot or insufficient data (or `--exit-on-issue` omitted), `1` validation/runtime error, `2` usage error, `3` crash/unclean reset/fatal fault detected with `--exit-on-issue`.
 

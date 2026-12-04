@@ -1,4 +1,4 @@
-# Architecture Diagrams — `sysadmin-tools` (v0.5.0)
+# Architecture Diagrams — `sysadmin-tools` (v0.6.0)
 
 Multi-format architecture, execution-flow, state-machine, and storage-isolation diagrams for the `sysadmin-tools` suite (Python 3.10+ stdlib only, zero third-party runtime dependencies).
 
@@ -9,7 +9,7 @@ Navigation: [Docs Index](../README.md) | [Repository README](../../README.md)
 | File | Format | Diagram Type | Scope |
 | --- | --- | --- | --- |
 | [ascii_architecture.txt](./ascii_architecture.txt) | ASCII (`.txt`) | 4 terminal schematics | Storage isolation across all 8 CLIs, two-snapshot delta sampling (`sys-investigate`, `sys-mem-watch`, `sys-cpu-triage`), `sys-io-guard` per-disk flock, `sys-crash-triage` forensic pipeline |
-| [architecture.mmd](./architecture.mmd) | Mermaid (`.mmd`) | `flowchart TD` | Full 8-CLI suite, root-NVMe installation, `/proc` & `/sys` kernel interfaces (incl. `/proc/<pid>/fd` & CPU `hwmon`), JSON/JSONL (`--diff-log`) output & exit-code contracts |
+| [architecture.mmd](./architecture.mmd) | Mermaid (`.mmd`) | `flowchart TD` | Full 8-CLI suite, root-NVMe installation, `/proc` & `/sys` kernel interfaces (incl. `/proc/<pid>/fd` & CPU `hwmon`), JSON/JSONL (`--append-log` across all 6 telemetry CLIs, `--diff-log` glob & `sys-mem-watch` trend diff) & exit-code contracts |
 | [execution_flow.mmd](./execution_flow.mmd) | Mermaid (`.mmd`) | `sequenceDiagram` | Monotonic two-snapshot sampling (`sys-investigate` / `sys-mem-watch` / `sys-cpu-triage`) and `sys-io-guard` concurrent lock acquisition/timeout handoff |
 | [verdict_states.mmd](./verdict_states.mmd) | Mermaid (`.mmd`) | `stateDiagram-v2` | `sys-investigate` bottleneck & productivity states, `sys-cpu-triage` 5 per-workload productivity states (`YES`/`LIKELY`/`SUSPICIOUS`/`THRASHING`/`STALLED`) & overall verdicts, and `sys-crash-triage` verdicts |
 | [architecture.drawio](./architecture.drawio) | draw.io (`.drawio`) | Swimlane architecture | End-to-end 4-lane architecture (v0.5.0 7-CLI baseline: Installation & CLI, Core Engines, Kernel/OS Interfaces, Verdicts & Exit Codes) |
