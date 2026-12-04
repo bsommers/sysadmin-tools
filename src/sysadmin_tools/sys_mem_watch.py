@@ -27,6 +27,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+VERSION = "0.6.0"
+
 CLK_TCK = os.sysconf(os.sysconf_names["SC_CLK_TCK"]) if hasattr(os, "sysconf") else 100
 VMSTAT_KEYS = (
     "pswpin",
@@ -681,6 +683,7 @@ def watch_memory(interval: float = 2.0, top_n: int = 10, proc_root: str = "/proc
     )
 
     return {
+        "version": VERSION,
         "timestamp": dt.datetime.now(dt.timezone.utc).astimezone().isoformat(timespec="seconds"),
         "sample_sec": round(dt_sec, 2),
         "verdict": verdict,
@@ -837,6 +840,7 @@ def build_parser(default_interval: float = 2.0, default_top: int = 10) -> argpar
         help="Exit with code 3 when verdict status is not HEALTHY",
     )
     p.add_argument("--verbose", action="store_true", help="Print effective configuration to stderr")
+    p.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
     return p
 
 

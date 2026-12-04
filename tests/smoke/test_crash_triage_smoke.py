@@ -39,7 +39,9 @@ class TestCrashTriageSmoke(unittest.TestCase):
         )
         self.assertEqual(r.returncode, 0, msg=r.stderr)
         data = json.loads(r.stdout)
+        self.assertEqual(data["version"], "0.6.0")
         for key in (
+            "version",
             "timestamp",
             "target_boot_index",
             "system",
@@ -89,6 +91,12 @@ class TestCrashTriageSmoke(unittest.TestCase):
             self.assertEqual(len(lines), 1)
             row = json.loads(lines[0])
             self.assertIn(row["verdict"]["status"], VALID_STATUSES)
+
+
+    def test_version_flag(self) -> None:
+        r = subprocess.run([sys.executable, str(SCRIPT), "--version"], capture_output=True, text=True, check=False)
+        self.assertEqual(r.returncode, 0, msg=r.stderr)
+        self.assertEqual(r.stdout.strip(), "sys-crash-triage 0.6.0")
 
 
 if __name__ == "__main__":

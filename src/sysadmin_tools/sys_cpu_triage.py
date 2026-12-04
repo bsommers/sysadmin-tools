@@ -30,7 +30,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 
 SECTOR_BYTES = 512
 CLK_TCK = os.sysconf(os.sysconf_names["SC_CLK_TCK"]) if hasattr(os, "sysconf") else 100
@@ -1590,6 +1590,14 @@ def render_text(rep: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def append_jsonl_log(path: str | Path, rep: dict[str, Any]) -> None:
+    """Append a report dictionary as a single compact UTF-8 JSONL line."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(rep, sort_keys=True, separators=(",", ":")) + "\n")
+
+
 def build_parser() -> argparse.ArgumentParser:
     env_interval = os.environ.get("SYS_CPU_TRIAGE_INTERVAL", "2.0")
     env_top = os.environ.get("SYS_CPU_TRIAGE_TOP", "10")
@@ -1638,6 +1646,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Exit with code 3 when an issue (suspicious, thrashing, stalled, or I/O/mem saturation) is detected",
     )
+    p.add_argument(
+        "--append-log",
+        metavar="PATH",
+        default=None,
+        help="Append each report as a compact JSONL line to PATH (creates parent directories if needed)",
+    )
     p.add_argument("--verbose", action="store_true", help="Print diagnostic configuration to stderr")
     p.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
     return p
@@ -1664,7 +1678,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.verbose:
         print(
             f"[sys-cpu-triage v{VERSION}] interval={args.interval}s top={args.top} "
-            f"min_cpu={args.min_cpu}% no_file_stat={args.no_file_stat}",
+            f"min_cpu={args.min_cpu}% no_file_stat={args.no_file_stat} append_log={args.append_log}",
             file=sys.stderr,
         )
 
@@ -1679,6 +1693,8 @@ def main(argv: list[str] | None = None) -> int:
                 min_cpu=args.min_cpu,
                 allow_file_stat=not args.no_file_stat,
             )
+            if args.append_log:
+                append_jsonl_log(args.append_log, rep)
             if rep["verdict"]["is_issue"]:
                 saw_issue = True
             if args.json:

@@ -16,13 +16,16 @@ SRC_DIR = REPO_ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from sysadmin_tools import sys_investigate  # noqa: E402
+from sysadmin_tools import sys_cpu_triage, sys_investigate, sys_mem_watch  # noqa: E402
 
 CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 SYSTEMD_DIR = REPO_ROOT / "packaging" / "systemd"
-SERVICE_FILE = SYSTEMD_DIR / "sys-investigate-sampler.service"
-TIMER_FILE = SYSTEMD_DIR / "sys-investigate-sampler.timer"
 SYSTEMD_README = SYSTEMD_DIR / "README.md"
+SAMPLER_NAMES = (
+    "sys-investigate-sampler",
+    "sys-cpu-triage-sampler",
+    "sys-mem-watch-sampler",
+)
 
 SHA_PIN_RE = re.compile(r"^\s*(?:-\s*)?uses:\s*[^@\s]+@([0-9a-f]{40})\s*(?:#.*)?$")
 ANY_USES_RE = re.compile(r"^\s*(?:-\s*)?uses:\s*(\S+)")
@@ -100,8 +103,8 @@ class TestSystemdPackagingTemplates(unittest.TestCase):
         cp.read_string(raw)
         return cp
 
-    def test_service_unit(self) -> None:
-        cp = self._parse_unit(SERVICE_FILE)
+    def _assert_common_service(self, unit_name: str, expected_bin: str) -> tuple[configparser.ConfigParser, list[str]]:
+        cp = self._parse_unit(SYSTEMD_DIR / f"{unit_name}.service")
         self.assertEqual(cp.sections(), ["Unit", "Service", "Install"])
         svc = cp["Service"]
         self.assertEqual(svc["Type"], "oneshot")
@@ -110,30 +113,57 @@ class TestSystemdPackagingTemplates(unittest.TestCase):
         self.assertEqual(svc["IOSchedulingClass"], "best-effort")
         self.assertEqual(svc["TimeoutStartSec"], "30")
         self.assertEqual(svc["MemoryMax"], "128M")
+        self.assertEqual(cp["Install"]["WantedBy"], "default.target")
 
         cmd = shlex.split(svc["ExecStart"])
-        self.assertEqual(cmd[0], "%h/.local/bin/sys-investigate")
+        self.assertEqual(cmd[0], expected_bin)
+        return cp, cmd
+
+    def test_investigate_service_unit(self) -> None:
+        _, cmd = self._assert_common_service("sys-investigate-sampler", "%h/.local/bin/sys-investigate")
         args = sys_investigate.build_parser().parse_args(cmd[1:])
         self.assertEqual(args.interval, 1.0)
         self.assertEqual(args.watch, 1)
         self.assertEqual(args.append_log, "%h/.local/state/sysadmin-tools/investigate.jsonl")
         self.assertTrue(args.no_statvfs)
 
-    def test_timer_unit(self) -> None:
-        cp = self._parse_unit(TIMER_FILE)
-        self.assertEqual(cp.sections(), ["Unit", "Timer", "Install"])
-        tmr = cp["Timer"]
-        self.assertEqual(tmr["OnBootSec"], "2min")
-        self.assertEqual(tmr["OnUnitActiveSec"], "5min")
-        self.assertEqual(tmr["RandomizedDelaySec"], "15s")
-        self.assertEqual(tmr["Persistent"], "true")
-        self.assertEqual(cp["Install"]["WantedBy"], "timers.target")
+    def test_cpu_triage_service_unit(self) -> None:
+        _, cmd = self._assert_common_service("sys-cpu-triage-sampler", "%h/.local/bin/sys-cpu-triage")
+        args = sys_cpu_triage.build_parser().parse_args(cmd[1:])
+        self.assertEqual(args.interval, 1.0)
+        self.assertEqual(args.watch, 1)
+        self.assertEqual(args.append_log, "%h/.local/state/sysadmin-tools/cpu-triage.jsonl")
+        self.assertTrue(args.no_file_stat)
 
-    def test_readme_exists_and_references_user_systemd_dir(self) -> None:
+    def test_mem_watch_service_unit(self) -> None:
+        _, cmd = self._assert_common_service("sys-mem-watch-sampler", "%h/.local/bin/sys-mem-watch")
+        args = sys_mem_watch.build_parser().parse_args(cmd[1:])
+        self.assertEqual(args.interval, 1.0)
+        self.assertEqual(args.watch, 1)
+        self.assertEqual(args.append_log, "%h/.local/state/sysadmin-tools/mem-watch.jsonl")
+
+    def test_timer_units(self) -> None:
+        for unit_name in SAMPLER_NAMES:
+            with self.subTest(unit=unit_name):
+                cp = self._parse_unit(SYSTEMD_DIR / f"{unit_name}.timer")
+                self.assertEqual(cp.sections(), ["Unit", "Timer", "Install"])
+                tmr = cp["Timer"]
+                self.assertEqual(tmr["OnBootSec"], "2min")
+                self.assertEqual(tmr["OnUnitActiveSec"], "5min")
+                self.assertEqual(tmr["RandomizedDelaySec"], "15s")
+                self.assertEqual(tmr["Persistent"], "true")
+                self.assertEqual(cp["Install"]["WantedBy"], "timers.target")
+
+    def test_readme_exists_and_documents_all_timers(self) -> None:
         self.assertTrue(SYSTEMD_README.is_file())
         readme = SYSTEMD_README.read_text(encoding="utf-8")
+        self.assertNotIn("/home/", readme)
         self.assertIn("~/.config/systemd/user", readme)
-        self.assertIn("sys-investigate-sampler.timer", readme)
+        for unit_name in SAMPLER_NAMES:
+            self.assertIn(f"{unit_name}.timer", readme)
+            self.assertIn(f"{unit_name}.service", readme)
+        self.assertIn("sys-investigate --diff-log", readme)
+        self.assertIn("mem-watch.jsonl", readme)
 
 
 class TestGitHubPagesShowcase(unittest.TestCase):

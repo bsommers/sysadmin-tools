@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 from typing import Any, Sequence
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 
 UNIT_SUFFIXES = (".service", ".scope", ".slice")
 DEFAULT_CGROUP_ROOT = "/sys/fs/cgroup"
@@ -1099,6 +1099,15 @@ def render_text(rep: dict[str, Any], markdown: bool = False) -> str:
     return "\n".join(lines)
 
 
+def append_jsonl_log(path: str | Path, rep: dict[str, Any]) -> None:
+    """Append report as a compact JSONL line, creating parent directories if needed."""
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    line = json.dumps(rep, sort_keys=True, separators=(",", ":")) + "\n"
+    with open(p, "a", encoding="utf-8") as f:
+        f.write(line)
+
+
 def build_parser(default_interval: float = 1.0, default_top: int = 10) -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="sys-systemd-watch",
@@ -1142,6 +1151,12 @@ def build_parser(default_interval: float = 1.0, default_top: int = 10) -> argpar
         "--exit-on-issue",
         action="store_true",
         help="Exit with code 3 when verdict status is not HEALTHY",
+    )
+    p.add_argument(
+        "--append-log",
+        metavar="PATH",
+        default=None,
+        help="Append report as a compact JSONL line to PATH (creates parent directories if needed)",
     )
     p.add_argument("--verbose", action="store_true", help="Print effective configuration to stderr")
     p.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
@@ -1190,7 +1205,7 @@ def main(argv: list[str] | None = None) -> int:
             f"config: interval={args.interval}s samples={args.samples} top={args.top} "
             f"unit={args.unit!r} cgroup_root={args.cgroup_root} "
             f"format={'json' if args.json else 'markdown' if args.markdown else 'text'} "
-            f"exit_on_issue={args.exit_on_issue}",
+            f"exit_on_issue={args.exit_on_issue} append_log={args.append_log}",
             file=sys.stderr,
         )
 
@@ -1207,6 +1222,13 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
+
+    if args.append_log:
+        try:
+            append_jsonl_log(args.append_log, rep)
+        except OSError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
 
     if args.json:
         print(json.dumps(rep, indent=2, sort_keys=True), flush=True)

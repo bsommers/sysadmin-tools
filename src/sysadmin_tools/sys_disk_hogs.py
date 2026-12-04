@@ -29,6 +29,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+VERSION = "0.6.0"
+
 MIB = 1024.0 * 1024.0
 GIB = 1024.0 * 1024.0 * 1024.0
 
@@ -529,6 +531,7 @@ def scan_paths(
 
     elapsed_sec = round(max(0.0, time.monotonic() - t_start), 3)
     return {
+        "version": VERSION,
         "timestamp": dt.datetime.now(dt.timezone.utc).astimezone().isoformat(timespec="seconds"),
         "options": {
             "top": top_n,
@@ -715,6 +718,7 @@ def build_parser() -> argparse.ArgumentParser:
     fmt.add_argument("--json", action="store_true", help="Emit deterministic JSON report to stdout")
     fmt.add_argument("--markdown", action="store_true", help="Emit Markdown report to stdout")
     p.add_argument("--verbose", action="store_true", help="Print effective configuration to stderr")
+    p.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
     return p
 
 

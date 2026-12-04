@@ -1,0 +1,14 @@
+[Unit]
+Description=sysadmin-tools periodic CPU triage sampler
+
+[Service]
+Type=oneshot
+ExecStartPre=/usr/bin/mkdir -p %h/.local/state/sysadmin-tools
+ExecStart=%h/.local/bin/sys-cpu-triage --interval 1 --watch 1 --append-log %h/.local/state/sysadmin-tools/cpu-triage.jsonl --no-file-stat
+Nice=10
+IOSchedulingClass=best-effort
+TimeoutStartSec=30
+MemoryMax=128M
+
+[Install]
+WantedBy=default.target

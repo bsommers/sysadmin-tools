@@ -219,6 +219,7 @@ class TestParsersAndHelpers(unittest.TestCase):
         self.assertEqual(queried_pids, {10, 20, 30})
         self.assertNotIn(40, queried_pids)
         self.assertNotIn(50, queried_pids)
+        self.assertEqual(rep["version"], "0.6.0")
         self.assertEqual([r["pid"] for r in rep["top_rss"]], [10, 20])
         self.assertEqual([r["pid"] for r in rep["top_growers"]], [20])
         self.assertEqual([r["pid"] for r in rep["top_swap"]], [30, 10])
@@ -384,6 +385,11 @@ class TestCLIAndExitCodes(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("error:", r.stderr)
         self.assertNotIn("Traceback", r.stderr)
+
+    def test_version_flag(self) -> None:
+        r = subprocess.run([sys.executable, str(SCRIPT), "--version"], capture_output=True, text=True, check=False)
+        self.assertEqual(r.returncode, 0, msg=r.stderr)
+        self.assertEqual(r.stdout.strip(), "sys-mem-watch 0.6.0")
 
     def test_exit_on_issue_returns_3_when_issue(self) -> None:
         fake_issue_rep = {

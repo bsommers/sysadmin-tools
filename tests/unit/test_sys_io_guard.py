@@ -327,6 +327,7 @@ class TestFlockContentionAndCLI(unittest.TestCase):
             r = _run_cli(["--lock-dir", str(missing), "--status", "--json"])
             self.assertEqual(r.returncode, 0, msg=r.stderr)
             data = json.loads(r.stdout)
+            self.assertEqual(data["version"], "0.6.0")
             self.assertEqual(data["active_count"], 0)
             self.assertEqual(data["idle_count"], 0)
             self.assertEqual(data["locks"], [])
@@ -375,6 +376,7 @@ class TestFlockContentionAndCLI(unittest.TestCase):
             self.assertEqual(r.returncode, 0, msg=r.stderr)
             self.assertFalse(lock_dir.exists())
             data = json.loads(r.stdout)
+            self.assertEqual(data["version"], "0.6.0")
             self.assertEqual(data["lock_key"], "nvme2n1")
             self.assertEqual(data["lock_key_source"], "override")
             self.assertEqual(data["env_overrides"], {"CARGO_BUILD_JOBS": "6", "FOO": "bar=baz"})
@@ -475,6 +477,11 @@ class TestFlockContentionAndCLI(unittest.TestCase):
             self.assertEqual(r.returncode, 0, msg=r.stderr)
             data = json.loads(r.stdout)
             self.assertEqual(data["target_path"], os.path.realpath(td))
+
+    def test_version_flag(self) -> None:
+        r = _run_cli(["--version"])
+        self.assertEqual(r.returncode, 0, msg=r.stderr)
+        self.assertEqual(r.stdout.strip(), "sys-io-guard 0.6.0")
 
     def test_cli_validation_and_error_paths(self) -> None:
         bad_cases = [

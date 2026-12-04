@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -94,7 +95,36 @@ class TestCpuTriageSmoke(unittest.TestCase):
             check=False,
         )
         self.assertEqual(r.returncode, 0, msg=r.stderr)
-        self.assertIn("sys-cpu-triage 0.5.0", r.stdout)
+        self.assertIn("sys-cpu-triage 0.6.0", r.stdout)
+
+    def test_live_append_log_nested_path(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            log_path = Path(td) / "nested" / "cpu.jsonl"
+            r = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--interval",
+                    "0.2",
+                    "--watch",
+                    "1",
+                    "--no-file-stat",
+                    "--append-log",
+                    str(log_path),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r.returncode, 0, msg=r.stderr)
+            self.assertTrue(log_path.is_file())
+            lines = log_path.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 1)
+            entry = json.loads(lines[0])
+            self.assertEqual(lines[0], json.dumps(entry, sort_keys=True, separators=(",", ":")))
+            self.assertEqual(entry["version"], "0.6.0")
+            self.assertIn("verdict", entry)
+            self.assertIn("workloads", entry)
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -52,7 +53,7 @@ class TestSystemdWatchSmoke(unittest.TestCase):
             "top_slices",
         ):
             self.assertIn(key, data)
-        self.assertEqual(data["version"], "0.5.0")
+        self.assertEqual(data["version"], "0.6.0")
         self.assertEqual(data["samples"], 2)
         self.assertIn(data["verdict"]["status"], VALID_STATUSES)
         self.assertEqual(data["verdict"]["is_issue"], data["verdict"]["status"] != "HEALTHY")
@@ -96,7 +97,54 @@ class TestSystemdWatchSmoke(unittest.TestCase):
             check=False,
         )
         self.assertEqual(r.returncode, 0, msg=r.stderr)
-        self.assertIn("0.5.0", r.stdout)
+        self.assertIn("0.6.0", r.stdout)
+
+    def test_live_append_log(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            log_path = Path(td) / "nested" / "dir" / "watch.jsonl"
+            r = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--samples",
+                    "1",
+                    "--unit",
+                    "*.slice",
+                    "--append-log",
+                    str(log_path),
+                    "--verbose",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r.returncode, 0, msg=r.stderr)
+            self.assertIn(f"append_log={log_path}", r.stderr)
+            lines = log_path.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 1)
+            entry = json.loads(lines[0])
+            self.assertEqual(entry["version"], "0.6.0")
+            self.assertIn("verdict", entry)
+
+            bad_dir = Path(td) / "existing_dir"
+            bad_dir.mkdir()
+            r_err = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--samples",
+                    "1",
+                    "--unit",
+                    "*.slice",
+                    "--append-log",
+                    str(bad_dir),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r_err.returncode, 1)
+            self.assertIn("error:", r_err.stderr)
 
 
 if __name__ == "__main__":

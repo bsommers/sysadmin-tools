@@ -555,6 +555,50 @@ class TestSyntheticProcAndCLI(unittest.TestCase):
         self.assertEqual(r_bad.returncode, 2)
         self.assertNotIn("Traceback", r_bad.stderr)
 
+    def test_append_jsonl_log_and_cli_append_log(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            log_path = Path(td) / "a" / "b" / "net.jsonl"
+            rep1 = {"version": snw.VERSION, "samples": 1, "verdict": {"status": "HEALTHY"}}
+            rep2 = {"version": snw.VERSION, "samples": 2, "verdict": {"status": "PACKET_DROPS"}}
+
+            snw.append_jsonl_log(log_path, rep1)
+            snw.append_jsonl_log(str(log_path), rep2)
+
+            raw_lines = log_path.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(raw_lines), 2)
+            self.assertEqual(raw_lines[0], json.dumps(rep1, sort_keys=True, separators=(",", ":")))
+            self.assertEqual(raw_lines[1], json.dumps(rep2, sort_keys=True, separators=(",", ":")))
+            self.assertEqual([json.loads(line) for line in raw_lines], [rep1, rep2])
+
+            cli_log = Path(td) / "cli" / "sub" / "out.jsonl"
+            stdout = io.StringIO()
+            stderr = io.StringIO()
+            with (
+                mock.patch.object(snw, "watch_network", side_effect=[rep1, rep2]),
+                mock.patch.object(snw, "render_text", return_value="ok"),
+                mock.patch.object(sys, "stdout", stdout),
+                mock.patch.object(sys, "stderr", stderr),
+            ):
+                rc1 = snw.main(["--verbose", "--append-log", str(cli_log)])
+                rc2 = snw.main(["--append-log", str(cli_log)])
+            self.assertEqual(rc1, 0)
+            self.assertEqual(rc2, 0)
+            self.assertIn(f"append_log={cli_log}", stderr.getvalue())
+            cli_lines = cli_log.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(cli_lines), 2)
+            self.assertEqual([json.loads(line) for line in cli_lines], [rep1, rep2])
+
+            # OSError during append_jsonl_log returns exit code 1 with error on stderr
+            err_stderr = io.StringIO()
+            with (
+                mock.patch.object(snw, "watch_network", return_value=rep1),
+                mock.patch.object(snw, "append_jsonl_log", side_effect=OSError("disk full")),
+                mock.patch.object(sys, "stderr", err_stderr),
+            ):
+                rc_err = snw.main(["--append-log", str(cli_log)])
+            self.assertEqual(rc_err, 1)
+            self.assertEqual(err_stderr.getvalue().strip(), "error: disk full")
+
 
 if __name__ == "__main__":
     unittest.main()

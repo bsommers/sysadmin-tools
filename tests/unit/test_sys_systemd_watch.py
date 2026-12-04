@@ -489,6 +489,72 @@ class TestCLIAndExitCodes(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertNotIn("Traceback", r.stderr)
 
+    def test_append_jsonl_log_creates_dirs_and_appends(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            log_path = Path(td) / "a" / "b" / "systemd.jsonl"
+            rep1 = {"version": ssw.VERSION, "verdict": {"status": "HEALTHY"}}
+            rep2 = {"version": ssw.VERSION, "verdict": {"status": "MEMORY_PRESSURE"}}
+            ssw.append_jsonl_log(log_path, rep1)
+            ssw.append_jsonl_log(log_path, rep2)
+            raw_lines = log_path.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(raw_lines), 2)
+            self.assertEqual(raw_lines[0], json.dumps(rep1, sort_keys=True, separators=(",", ":")))
+            self.assertEqual(raw_lines[1], json.dumps(rep2, sort_keys=True, separators=(",", ":")))
+            self.assertEqual(json.loads(raw_lines[0])["version"], "0.6.0")
+
+    def test_cli_append_log_nested_dir_and_error(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            cg = base / "cgroup"
+            _create_unit(cg, "/system.slice/ok.service", procs=[])
+            log_path = base / "deep" / "nested" / "watch.jsonl"
+
+            r1 = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--cgroup-root",
+                    str(cg),
+                    "--samples",
+                    "1",
+                    "--append-log",
+                    str(log_path),
+                    "--verbose",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r1.returncode, 0, msg=r1.stderr)
+            self.assertIn(f"append_log={log_path}", r1.stderr)
+            lines = log_path.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 1)
+            entry = json.loads(lines[0])
+            self.assertEqual(entry["version"], "0.6.0")
+            self.assertEqual(entry["verdict"]["status"], "HEALTHY")
+
+            # Passing an existing directory as --append-log triggers OSError -> exit 1
+            bad_dir = base / "existing_dir"
+            bad_dir.mkdir()
+            r2 = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--cgroup-root",
+                    str(cg),
+                    "--samples",
+                    "1",
+                    "--append-log",
+                    str(bad_dir),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r2.returncode, 1)
+            self.assertIn("error:", r2.stderr)
+            self.assertNotIn("Traceback", r2.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

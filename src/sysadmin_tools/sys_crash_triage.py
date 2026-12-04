@@ -37,6 +37,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+VERSION = "0.6.0"
+
 # Bounded log read cap (8 MiB) so scanning huge syslog/kern.log files stays fast.
 DEFAULT_MAX_LOG_BYTES = 8 * 1024 * 1024
 
@@ -998,6 +1000,7 @@ def investigate_crash(
     prev_tail_clean = [ln.strip() for ln in prev_boot_tail if ln.strip() and not is_noise_line(ln)][-15:]
 
     return {
+        "version": VERSION,
         "timestamp": now_iso,
         "target_boot_index": boot_index,
         "system": sys_info,
@@ -1273,6 +1276,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Exit with code 3 when an unclean crash/reset or fatal fault is detected.",
     )
     p.add_argument("--verbose", action="store_true", help="Print diagnostic warnings to stderr.")
+    p.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
     return p
 
 

@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import datetime as dt
+import glob
 import json
 import os
 import signal
@@ -34,7 +35,7 @@ from typing import Any
 
 # Pure-procfs implementation: avoids fork/exec and disk I/O during severe stalls.
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 
 SECTOR_BYTES = 512
 CLK_TCK = os.sysconf(os.sysconf_names["SC_CLK_TCK"]) if hasattr(os, "sysconf") else 100
@@ -1153,34 +1154,78 @@ def _safe_int(val: Any, default: int = 0) -> int:
         return default
 
 
-def load_jsonl_log(path: str | Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Load JSONL snapshots from PATH, skipping blank lines and recording corrupt lines."""
+def resolve_log_paths(path: str | Path) -> list[Path]:
+    """Resolve a JSONL log path or glob pattern to an ordered list of non-directory files."""
+    raw = str(path)
+    if glob.has_magic(raw):
+        matches = sorted(Path(p) for p in glob.glob(raw) if not Path(p).is_dir())
+        if not matches:
+            raise FileNotFoundError(f"no log files matched pattern: {path}")
+        return matches
     p = Path(path)
     if not p.exists():
         raise FileNotFoundError(f"log file not found: {p}")
     if p.is_dir():
         raise IsADirectoryError(f"log path is a directory: {p}")
+    return [p]
 
+
+def _load_jsonl_paths(paths: list[Path]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load JSONL snapshots from resolved PATHS, skipping blank lines and recording corrupt lines."""
+    multi = len(paths) > 1
     snapshots: list[dict[str, Any]] = []
     corrupt: list[dict[str, Any]] = []
-    with open(p, "r", encoding="utf-8", errors="replace") as f:
-        for lineno, raw in enumerate(f, start=1):
-            s = raw.strip()
-            if not s:
-                continue
-            try:
-                obj = json.loads(s)
-            except json.JSONDecodeError as exc:
-                corrupt.append({"line": lineno, "error": exc.msg})
-                continue
-            if not isinstance(obj, dict):
-                corrupt.append({"line": lineno, "error": f"expected JSON object, got {type(obj).__name__}"})
-                continue
-            if not any(k in obj for k in _SNAPSHOT_MARKER_KEYS):
-                corrupt.append({"line": lineno, "error": "JSON object missing snapshot telemetry keys"})
-                continue
-            snapshots.append(obj)
+
+    def _rec_corrupt(p: Path, lineno: int, error: str) -> None:
+        rec: dict[str, Any] = {"line": lineno, "error": error}
+        if multi:
+            rec["file"] = p.name
+        corrupt.append(rec)
+
+    for p in paths:
+        with open(p, "r", encoding="utf-8", errors="replace") as f:
+            for lineno, raw in enumerate(f, start=1):
+                s = raw.strip()
+                if not s:
+                    continue
+                try:
+                    obj = json.loads(s)
+                except json.JSONDecodeError as exc:
+                    _rec_corrupt(p, lineno, exc.msg)
+                    continue
+                if not isinstance(obj, dict):
+                    _rec_corrupt(p, lineno, f"expected JSON object, got {type(obj).__name__}")
+                    continue
+                if not any(k in obj for k in _SNAPSHOT_MARKER_KEYS):
+                    _rec_corrupt(p, lineno, "JSON object missing snapshot telemetry keys")
+                    continue
+                snapshots.append(obj)
+
+    if multi and len(snapshots) > 1:
+        epoch_min = dt.datetime.min.replace(tzinfo=dt.timezone.utc)
+
+        def _ts_key(snap: dict[str, Any]) -> tuple[bool, dt.datetime]:
+            parsed = _parse_iso_timestamp(snap.get("timestamp"))
+            return (parsed is None, parsed or epoch_min)
+
+        snapshots.sort(key=_ts_key)
     return snapshots, corrupt
+
+
+def load_jsonl_log(path: str | Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load JSONL snapshots from PATH (or glob pattern), skipping blank lines and recording corrupt lines."""
+    return _load_jsonl_paths(resolve_log_paths(path))
+
+
+def _detect_log_source_tool(snapshots: list[dict[str, Any]]) -> str:
+    """Detect whether JSONL snapshots came from sys-mem-watch, sys-investigate, or mixed sources."""
+    if not snapshots:
+        return "mixed"
+    if all("top_rss" in s and "disks" not in s for s in snapshots):
+        return "sys-mem-watch"
+    if all("disks" in s or "cpu_pct" in s for s in snapshots):
+        return "sys-investigate"
+    return "mixed"
 
 
 def _parse_iso_timestamp(ts: Any) -> dt.datetime | None:
@@ -1221,12 +1266,15 @@ def _extract_snapshot_metrics(rep: dict[str, Any]) -> dict[str, Any]:
     swap_used_pct = round(_safe_float(mem.get("swap_used_pct")), 1)
 
     psi = rep.get("psi") if isinstance(rep.get("psi"), dict) else {}
-    io_psi = _safe_float(
-        psi.get("io", {}).get("some", {}).get("avg10") if isinstance(psi.get("io"), dict) else 0.0
-    )
-    mem_psi = _safe_float(
-        psi.get("memory", {}).get("some", {}).get("avg10") if isinstance(psi.get("memory"), dict) else 0.0
-    )
+    io_node = psi.get("io")
+    io_some = io_node.get("some") if isinstance(io_node, dict) else None
+    io_psi = _safe_float(io_some.get("avg10") if isinstance(io_some, dict) else 0.0)
+    if "memory" not in psi and isinstance(psi.get("some"), dict):
+        mem_psi = _safe_float(psi["some"].get("avg10"))
+    else:
+        mem_node = psi.get("memory")
+        mem_some = mem_node.get("some") if isinstance(mem_node, dict) else None
+        mem_psi = _safe_float(mem_some.get("avg10") if isinstance(mem_some, dict) else 0.0)
 
     disks_raw = rep.get("disks") if isinstance(rep.get("disks"), list) else []
     per_disk: dict[str, dict[str, float]] = {}
@@ -1431,6 +1479,8 @@ def _collect_recurring_offenders(snapshots: list[dict[str, Any]], top_n: int = 1
     d_comms: Counter[str] = Counter()
     io_comms: Counter[str] = Counter()
     cpu_comms: Counter[str] = Counter()
+    mem_grower_comms: Counter[str] = Counter()
+    oom_risk_comms: Counter[str] = Counter()
     overlap_groups: Counter[str] = Counter()
 
     for rep in snapshots:
@@ -1447,6 +1497,12 @@ def _collect_recurring_offenders(snapshots: list[dict[str, Any]], top_n: int = 1
         for row in rep.get("top_cpu") or []:
             if isinstance(row, dict) and row.get("comm") and _safe_float(row.get("cpu_pct")) >= 20.0:
                 cpu_comms[str(row["comm"])] += 1
+        for row in rep.get("top_growers") or []:
+            if isinstance(row, dict) and row.get("comm"):
+                mem_grower_comms[str(row["comm"])] += 1
+        for row in rep.get("top_oom_risk") or []:
+            if isinstance(row, dict) and row.get("comm") and _safe_int(row.get("oom_score")) >= 500:
+                oom_risk_comms[str(row["comm"])] += 1
         for o in rep.get("overlapping_workloads") or []:
             if isinstance(o, dict) and o.get("group"):
                 overlap_groups[str(o["group"])] += 1
@@ -1456,6 +1512,8 @@ def _collect_recurring_offenders(snapshots: list[dict[str, Any]], top_n: int = 1
         "d_state_comms": [{"comm": c, "hits": n} for c, n in d_comms.most_common(top_n)],
         "io_comms": [{"comm": c, "snapshots": n} for c, n in io_comms.most_common(top_n)],
         "cpu_comms": [{"comm": c, "snapshots": n} for c, n in cpu_comms.most_common(top_n)],
+        "mem_grower_comms": [{"comm": c, "snapshots": n} for c, n in mem_grower_comms.most_common(top_n)],
+        "oom_risk_comms": [{"comm": c, "snapshots": n} for c, n in oom_risk_comms.most_common(top_n)],
         "overlapping_groups": [{"group": g, "snapshots": n} for g, n in overlap_groups.most_common(top_n)],
     }
 
@@ -1522,6 +1580,12 @@ def classify_log_trend(
     d_dth = avg_deltas["d_threads"]
     if d_dth["delta"] >= 8.0 and d_dth["after"] >= 12.0:
         degradation_signals.append(f"avg D-state threads rose {d_dth['before']:.1f} -> {d_dth['after']:.1f}")
+    d_swap = avg_deltas["swap_used_pct"]
+    if d_swap["delta"] >= 15.0 and d_swap["after"] >= 25.0:
+        degradation_signals.append(f"avg swap usage rose {d_swap['before']:.1f}% -> {d_swap['after']:.1f}%")
+    d_mpsi = avg_deltas["mem_psi_some10"]
+    if d_mpsi["delta"] >= 15.0 and d_mpsi["after"] >= 20.0:
+        degradation_signals.append(f"avg memory PSI some10 rose {d_mpsi['before']:.1f}% -> {d_mpsi['after']:.1f}%")
 
     if (
         (not earliest_issue and latest_issue)
@@ -1601,7 +1665,8 @@ def diff_jsonl_logs(
     if window is not None and window < 1:
         raise ValueError("--diff-window N must be >= 1")
 
-    target_raw, target_corrupt = load_jsonl_log(log_path)
+    target_paths = resolve_log_paths(log_path)
+    target_raw, target_corrupt = _load_jsonl_paths(target_paths)
     if not target_raw:
         raise ValueError(
             f"no valid snapshots found in {log_path} (corrupt_lines={len(target_corrupt)})"
@@ -1610,9 +1675,11 @@ def diff_jsonl_logs(
     target_summary = _summarize_extracted_log(target_ext, target_corrupt)
 
     baseline_summary: dict[str, Any] | None = None
+    baseline_paths: list[Path] | None = None
     if baseline_path is not None:
         comparison_mode = "two_file"
-        base_raw, base_corrupt = load_jsonl_log(baseline_path)
+        baseline_paths = resolve_log_paths(baseline_path)
+        base_raw, base_corrupt = _load_jsonl_paths(baseline_paths)
         if not base_raw:
             raise ValueError(
                 f"no valid snapshots found in baseline {baseline_path} (corrupt_lines={len(base_corrupt)})"
@@ -1691,11 +1758,13 @@ def diff_jsonl_logs(
         peaks=target_summary["peaks"],
     )
 
-    return {
+    rep: dict[str, Any] = {
         "mode": "diff_log",
         "version": VERSION,
         "comparison_mode": comparison_mode,
+        "source_tool": _detect_log_source_tool(target_raw),
         "log_path": str(log_path),
+        "matched_files": [str(p) for p in target_paths],
         "baseline_path": str(baseline_path) if baseline_path is not None else None,
         "window_requested": window,
         "verdict": verdict,
@@ -1723,6 +1792,9 @@ def diff_jsonl_logs(
         },
         "recurring_offenders": offenders,
     }
+    if baseline_paths is not None:
+        rep["baseline_matched_files"] = [str(p) for p in baseline_paths]
+    return rep
 
 
 def _fmt_signed(val: float, digits: int = 1) -> str:
@@ -1755,6 +1827,11 @@ def render_diff_text(rep: dict[str, Any], markdown: bool = False) -> str:
     lines.append(h("Log Overview & Verdict Distribution"))
     tr = s["time_range"]
     span_str = f" ({format_elapsed(tr['span_sec'])})" if tr.get("span_sec") is not None else ""
+    src_tool = rep.get("source_tool")
+    if src_tool:
+        matched_files = rep.get("matched_files") or []
+        files_note = f" ({len(matched_files)} files)" if len(matched_files) > 1 else ""
+        lines.append(f"Source    : {src_tool}{files_note}")
     lines.append(
         f"Snapshots : {s['snapshot_count']} valid | {s['corrupt_line_count']} corrupt skipped | "
         f"Issues: {s['issue_count']}/{s['snapshot_count']} ({s['issue_rate_pct']:.1f}%)"
@@ -1830,7 +1907,16 @@ def render_diff_text(rep: dict[str, Any], markdown: bool = False) -> str:
         lines.append("")
 
     off = rep["recurring_offenders"]
-    if off["d_state_wchans"] or off["d_state_comms"] or off["io_comms"] or off["cpu_comms"]:
+    mem_growers = off.get("mem_grower_comms") or []
+    oom_risks = off.get("oom_risk_comms") or []
+    if (
+        off["d_state_wchans"]
+        or off["d_state_comms"]
+        or off["io_comms"]
+        or off["cpu_comms"]
+        or mem_growers
+        or oom_risks
+    ):
         lines.append(h("Recurring Offenders"))
         if off["d_state_wchans"]:
             lines.append("D-Wchans : " + ", ".join(f"{k}={cnt}" for k, cnt in list(off["d_state_wchans"].items())[:8]))
@@ -1840,6 +1926,10 @@ def render_diff_text(rep: dict[str, Any], markdown: bool = False) -> str:
             lines.append("IO-Comms : " + ", ".join(f"{x['comm']}({x['snapshots']})" for x in off["io_comms"][:8]))
         if off["cpu_comms"]:
             lines.append("CPU-Comms: " + ", ".join(f"{x['comm']}({x['snapshots']})" for x in off["cpu_comms"][:8]))
+        if mem_growers:
+            lines.append("Mem-Grow : " + ", ".join(f"{x['comm']}({x['snapshots']})" for x in mem_growers[:8]))
+        if oom_risks:
+            lines.append("OOM-Risk : " + ", ".join(f"{x['comm']}({x['snapshots']})" for x in oom_risks[:8]))
         lines.append("")
 
     lines.append(h("Recommendations"))
@@ -2599,13 +2689,19 @@ def build_parser() -> argparse.ArgumentParser:
         "--diff-log",
         metavar="PATH",
         default=None,
-        help="Summarize trends and diff snapshots in an --append-log JSONL file (offline mode)",
+        help=(
+            "Summarize trends and diff snapshots in an --append-log JSONL file or glob pattern "
+            "(supports sys-investigate and sys-mem-watch JSONL logs; offline mode)"
+        ),
     )
     p.add_argument(
         "--diff-baseline",
         metavar="PATH",
         default=None,
-        help="Baseline JSONL log file to compare against --diff-log PATH",
+        help=(
+            "Baseline JSONL log file or glob pattern (sys-investigate or sys-mem-watch) "
+            "to compare against --diff-log PATH"
+        ),
     )
     p.add_argument(
         "--diff-window",
@@ -2690,7 +2786,10 @@ def main(argv: list[str] | None = None) -> int:
             ("baseline", args.diff_baseline, rep.get("baseline_summary")),
         ):
             if summ and summ["corrupt_line_count"] > 0:
-                line_nums = ", ".join(str(c["line"]) for c in summ["corrupt_lines"][:5])
+                line_nums = ", ".join(
+                    f"{c['file']}:{c['line']}" if "file" in c else str(c["line"])
+                    for c in summ["corrupt_lines"][:5]
+                )
                 suffix = "..." if summ["corrupt_line_count"] > 5 else ""
                 print(
                     f"warning: skipped {summ['corrupt_line_count']} corrupt JSON line(s) in {label} "

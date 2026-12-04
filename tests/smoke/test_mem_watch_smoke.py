@@ -76,7 +76,8 @@ class TestMemWatchSmoke(unittest.TestCase):
         )
         self.assertEqual(r.returncode, 0, msg=r.stderr)
         data = json.loads(r.stdout)
-        for key in ("timestamp", "sample_sec", "verdict", "memory", "psi", "top_rss", "top_growers", "top_swap", "top_oom_risk"):
+        self.assertEqual(data["version"], "0.6.0")
+        for key in ("version", "timestamp", "sample_sec", "verdict", "memory", "psi", "top_rss", "top_growers", "top_swap", "top_oom_risk"):
             self.assertIn(key, data)
         self.assertIn(data["verdict"]["status"], VALID_STATUSES)
         self.assertEqual(data["verdict"]["is_issue"], data["verdict"]["status"] != "HEALTHY")
@@ -130,6 +131,12 @@ class TestMemWatchSmoke(unittest.TestCase):
                 rec = json.loads(line)
                 self.assertIn(rec["verdict"]["status"], VALID_STATUSES)
                 self.assertEqual(line, json.dumps(rec, sort_keys=True, separators=(",", ":")))
+
+
+    def test_version_flag(self) -> None:
+        r = subprocess.run([sys.executable, str(SCRIPT), "--version"], capture_output=True, text=True, check=False)
+        self.assertEqual(r.returncode, 0, msg=r.stderr)
+        self.assertEqual(r.stdout.strip(), "sys-mem-watch 0.6.0")
 
 
 if __name__ == "__main__":

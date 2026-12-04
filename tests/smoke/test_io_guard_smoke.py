@@ -41,7 +41,9 @@ class TestIOGuardSmoke(unittest.TestCase):
             self.assertEqual(r.returncode, 0, msg=r.stderr)
             self.assertFalse(lock_dir.exists())
             data = json.loads(r.stdout)
+            self.assertEqual(data["version"], "0.6.0")
             for key in (
+                "version",
                 "target_path",
                 "mountpoint",
                 "device",
@@ -128,6 +130,7 @@ class TestIOGuardSmoke(unittest.TestCase):
                 )
                 self.assertEqual(r_status.returncode, 0, msg=r_status.stderr)
                 status = json.loads(r_status.stdout)
+                self.assertEqual(status["version"], "0.6.0")
                 self.assertEqual(status["active_count"], 1)
                 self.assertEqual(status["locks"][0]["holder"]["pid"], holder.pid)
 
@@ -169,6 +172,12 @@ class TestIOGuardSmoke(unittest.TestCase):
             after = json.loads(r_after.stdout)
             self.assertEqual(after["active_count"], 0)
             self.assertEqual(after["idle_count"], 1)
+
+
+    def test_version_flag(self) -> None:
+        r = subprocess.run([sys.executable, str(SCRIPT), "--version"], capture_output=True, text=True, check=False)
+        self.assertEqual(r.returncode, 0, msg=r.stderr)
+        self.assertEqual(r.stdout.strip(), "sys-io-guard 0.6.0")
 
 
 if __name__ == "__main__":

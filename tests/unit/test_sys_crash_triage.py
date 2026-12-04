@@ -243,6 +243,27 @@ class TestVerdictClassifier(unittest.TestCase):
 
 
 class TestCLIAndRenderers(unittest.TestCase):
+    def test_version_flag_and_report_version(self) -> None:
+        r = subprocess.run([sys.executable, str(SCRIPT), "--version"], capture_output=True, text=True, check=False)
+        self.assertEqual(r.returncode, 0, msg=r.stderr)
+        self.assertEqual(r.stdout.strip(), "sys-crash-triage 0.6.0")
+
+        with tempfile.TemporaryDirectory() as td:
+            missing = str(Path(td) / "missing")
+            rep = sct.investigate_crash(
+                use_journalctl=False,
+                proc_root=missing,
+                kern_log_path=missing,
+                syslog_path=missing,
+                kdump_cfg_path=missing,
+                pstore_archive=missing,
+                sys_pstore=missing,
+                crash_dir=missing,
+                edac_root=missing,
+                unattended_log=missing,
+            )
+            self.assertEqual(rep["version"], "0.6.0")
+
     def test_cli_validation_errors(self) -> None:
         r = subprocess.run([sys.executable, str(SCRIPT), "--boot", "1"], capture_output=True, text=True, check=False)
         self.assertEqual(r.returncode, 1)

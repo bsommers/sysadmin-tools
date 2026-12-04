@@ -229,7 +229,7 @@ class TestCLISmoke(unittest.TestCase):
             self.assertEqual(r_diff.returncode, 0, msg=r_diff.stderr)
             data = json.loads(r_diff.stdout)
             self.assertEqual(data["mode"], "diff_log")
-            self.assertEqual(data["version"], "0.5.0")
+            self.assertEqual(data["version"], "0.6.0")
             self.assertEqual(data["summary"]["snapshot_count"], 2)
             self.assertEqual(data["summary"]["corrupt_line_count"], 0)
             self.assertIn(
@@ -249,6 +249,47 @@ class TestCLISmoke(unittest.TestCase):
             self.assertIn("# Log Trend Summary:", r_md.stdout)
             self.assertIn("## Observed Peaks", r_md.stdout)
             self.assertIn("## Recommendations", r_md.stdout)
+
+    def test_diff_log_glob_pattern_json(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            for idx in (1, 2):
+                log_file = Path(td) / f"inv-{idx}.jsonl"
+                r_rec = subprocess.run(
+                    [
+                        sys.executable,
+                        str(SCRIPT),
+                        "--interval",
+                        "0.2",
+                        "--top",
+                        "3",
+                        "--no-statvfs",
+                        "--append-log",
+                        str(log_file),
+                        "--json",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(r_rec.returncode, 0, msg=r_rec.stderr)
+
+            r_diff = subprocess.run(
+                [sys.executable, str(SCRIPT), "--diff-log", f"{td}/inv-*.jsonl", "--json"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r_diff.returncode, 0, msg=r_diff.stderr)
+            data = json.loads(r_diff.stdout)
+            self.assertEqual(data["mode"], "diff_log")
+            self.assertEqual(data["version"], "0.6.0")
+            self.assertEqual(data["source_tool"], "sys-investigate")
+            self.assertEqual(len(data["matched_files"]), 2)
+            self.assertEqual(data["summary"]["snapshot_count"], 2)
+            self.assertIn(
+                data["verdict"]["status"],
+                {"STABLE_HEALTHY", "RECOVERING", "DEGRADING", "PERSISTENT_ISSUE", "INTERMITTENT_ISSUES"},
+            )
 
 
 if __name__ == "__main__":

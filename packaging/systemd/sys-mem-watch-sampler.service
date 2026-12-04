@@ -1,0 +1,14 @@
+[Unit]
+Description=sysadmin-tools periodic memory watch sampler
+
+[Service]
+Type=oneshot
+ExecStartPre=/usr/bin/mkdir -p %h/.local/state/sysadmin-tools
+ExecStart=%h/.local/bin/sys-mem-watch --interval 1 --watch 1 --append-log %h/.local/state/sysadmin-tools/mem-watch.jsonl
+Nice=10
+IOSchedulingClass=best-effort
+TimeoutStartSec=30
+MemoryMax=128M
+
+[Install]
+WantedBy=default.target

@@ -36,6 +36,8 @@ from typing import Any
 # Standalone stdlib-only script: no imports from sysadmin_tools.* so copying to
 # ~/.local/bin/sys-io-guard (on root NVMe) works even if secondary mounts stall.
 
+VERSION = "0.6.0"
+
 EXIT_OK = 0
 EXIT_ERROR = 1
 EXIT_USAGE = 2
@@ -421,6 +423,7 @@ def probe_locks(lock_dir: Path) -> dict[str, Any]:
         locks.append(entry)
 
     return {
+        "version": VERSION,
         "active_count": active_count,
         "idle_count": idle_count,
         "lock_dir": str(lock_dir),
@@ -578,6 +581,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Log wait duration, resolved device, lock file, and env overrides to stderr",
     )
+    p.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
     p.add_argument(
         "command",
         nargs=argparse.REMAINDER,
@@ -673,6 +677,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.dry_run:
         plan = {
+            "version": VERSION,
             "cargo_jobs": cargo_jobs,
             "command": cmd,
             "device": disk_info["device"],

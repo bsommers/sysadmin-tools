@@ -51,7 +51,7 @@ class TestNetWatchSmoke(unittest.TestCase):
         data = json.loads(r.stdout)
         for key in REQUIRED_TOP_KEYS:
             self.assertIn(key, data)
-        self.assertEqual(data["version"], "0.5.0")
+        self.assertEqual(data["version"], "0.6.0")
         self.assertEqual(data["samples"], 2)
         self.assertGreater(data["sample_sec"], 0.0)
         self.assertIn(data["verdict"]["status"], VALID_STATUSES)
@@ -115,7 +115,34 @@ class TestNetWatchSmoke(unittest.TestCase):
             check=False,
         )
         self.assertEqual(r_ver.returncode, 0)
-        self.assertEqual(r_ver.stdout.strip(), "sys-net-watch 0.5.0")
+        self.assertEqual(r_ver.stdout.strip(), "sys-net-watch 0.6.0")
+
+    def test_live_append_log(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as td:
+            log_path = Path(td) / "nested" / "net.jsonl"
+            r = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--interval",
+                    "0.1",
+                    "--samples",
+                    "1",
+                    "--append-log",
+                    str(log_path),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r.returncode, 0, msg=r.stderr)
+            lines = log_path.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 1)
+            entry = json.loads(lines[0])
+            self.assertEqual(entry["version"], "0.6.0")
+            self.assertEqual(entry["samples"], 1)
 
 
 if __name__ == "__main__":

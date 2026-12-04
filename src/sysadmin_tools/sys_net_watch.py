@@ -25,7 +25,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 
 TCP_STATE_MAP: dict[str, str] = {
     "01": "ESTABLISHED",
@@ -1011,6 +1011,15 @@ def render_text(rep: dict[str, Any], markdown: bool = False) -> str:
     return "\n".join(lines)
 
 
+def append_jsonl_log(path: str | Path, rep: dict[str, Any]) -> None:
+    """Append a report as a compact JSONL line, creating parent directories."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    line = json.dumps(rep, sort_keys=True, separators=(",", ":")) + "\n"
+    with target.open("a", encoding="utf-8") as fh:
+        fh.write(line)
+
+
 def parse_iface_args(raw_values: list[str] | None) -> list[str] | None:
     """Normalize repeatable/comma-separated --iface arguments."""
     if not raw_values:
@@ -1062,6 +1071,12 @@ def build_parser(default_interval: float = 1.0, default_top: int = 8) -> argpars
     fmt = p.add_mutually_exclusive_group()
     fmt.add_argument("--json", action="store_true", help="Emit deterministic JSON report to stdout")
     fmt.add_argument("--markdown", action="store_true", help="Emit Markdown report to stdout")
+    p.add_argument(
+        "--append-log",
+        metavar="PATH",
+        default=None,
+        help="Append report as a compact JSONL line to PATH (creates parent directories if needed)",
+    )
     p.add_argument(
         "--exit-on-issue",
         action="store_true",
@@ -1120,7 +1135,7 @@ def main(argv: list[str] | None = None) -> int:
             f"config: interval={args.interval}s samples={args.samples} "
             f"iface={iface_filter or 'all'} top={args.top} "
             f"format={'json' if args.json else 'markdown' if args.markdown else 'text'} "
-            f"exit_on_issue={args.exit_on_issue}",
+            f"append_log={args.append_log} exit_on_issue={args.exit_on_issue}",
             file=sys.stderr,
         )
 
@@ -1136,6 +1151,13 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
+
+    if args.append_log:
+        try:
+            append_jsonl_log(args.append_log, rep)
+        except OSError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
 
     if args.json:
         print(json.dumps(rep, indent=2, sort_keys=True), flush=True)

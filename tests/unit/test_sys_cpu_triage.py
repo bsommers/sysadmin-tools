@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -116,6 +118,69 @@ class TestWorkloadNormalizationAndLaunchers(unittest.TestCase):
         self.assertEqual(info["parallelism"], 28)
         self.assertEqual(info["xargs_task_file"], "/tmp/tasks.txt")
 
+    def test_parse_proc_stat_nested_parens_and_spaces(self) -> None:
+        fields = " ".join(
+            [
+                "S",     # 0 state
+                "2",     # 1 ppid
+                "0", "0", "0", "-1", "4194560", "0", "0", "0", "0",
+                "15",    # 11 utime
+                "25",    # 12 stime
+                "0", "0", "20", "0", "1", "0",
+                "98765", # 19 starttime
+                "0", "0",
+            ]
+        )
+        stat_txt = f"1234 (kworker/u129:15 (flush)) {fields}\n"
+        parsed = sct.parse_proc_stat(stat_txt)
+        self.assertEqual(parsed, ("kworker/u129:15 (flush)", "S", 2, 15, 25, 98765))
+        self.assertIsNone(sct.parse_proc_stat("1234 (broken S 2 0"))
+        self.assertIsNone(sct.parse_proc_stat("1234 (short) S 2 0"))
+
+    def test_detect_launcher_parallel_build_agents_and_cycles(self) -> None:
+        # GNU parallel -j N and cursor-agent ancestor
+        snaps_parallel = {
+            10: _make_snap(10, 1, "cursor-agent", ["/home/bill/.local/bin/cursor-agent", "--headless"]),
+            11: _make_snap(11, 10, "parallel", ["parallel", "-j", "12", "python3", "work.py"]),
+            12: _make_snap(12, 11, "python3", ["python3", "work.py", "42"]),
+        }
+        info_p = sct.detect_launcher(12, snaps_parallel)
+        self.assertEqual(info_p["batch_key"], "parallel:11")
+        self.assertEqual(info_p["batch_label"], "parallel -j 12")
+        self.assertEqual(info_p["parallelism"], 12)
+        self.assertEqual(info_p["parent_agent"], "cursor-agent:10")
+
+        # make -j N, ninja, cargo, pytest + claude ancestor
+        for idx, (base, argv, exp_label, exp_par) in enumerate(
+            [
+                ("make", ["make", "-j", "16", "all"], "make -j 16", 16),
+                ("ninja", ["ninja", "-C", "build"], "ninja", None),
+                ("cargo", ["cargo", "build", "--release"], "cargo", None),
+                ("pytest", ["pytest", "-n", "auto"], "pytest", None),
+            ],
+            start=20,
+        ):
+            snaps_b = {
+                100: _make_snap(100, 1, "claude", ["claude", "--print"]),
+                idx: _make_snap(idx, 100, base, argv),
+                idx + 200: _make_snap(idx + 200, idx, "cc1", ["cc1", "-O2"]),
+            }
+            info_b = sct.detect_launcher(idx + 200, snaps_b)
+            self.assertEqual(info_b["batch_key"], f"{base}:{idx}")
+            self.assertEqual(info_b["batch_label"], exp_label)
+            self.assertEqual(info_b["parallelism"], exp_par)
+            self.assertEqual(info_b["parent_agent"], "claude:100")
+
+        # Self-cycle (ppid == pid) and missing parent PID
+        snaps_cycle = {
+            500: _make_snap(500, 500, "selfloop", ["selfloop"]),
+            600: _make_snap(600, 99999, "orphan", ["orphan"]),
+        }
+        for pid in (500, 600, 77777):
+            info_c = sct.detect_launcher(pid, snaps_cycle)
+            self.assertIsNone(info_c["batch_key"])
+            self.assertIsNone(info_c["parent_agent"])
+
 
 class TestMountSafetyAndTemps(unittest.TestCase):
     def test_is_safe_local_path(self) -> None:
@@ -165,6 +230,124 @@ class TestMountSafetyAndTemps(unittest.TestCase):
             res_fb = sct.read_cpu_temps(hwmon_root=str(hw_empty), thermal_root=str(tz_root))
             self.assertEqual(res_fb["source"], "x86_pkg_temp")
             self.assertEqual(res_fb["temp_c"], 64.2)
+
+    def test_read_cpu_temps_missing_unreadable_and_vendors(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            missing_hw = Path(td) / "no_hwmon"
+            missing_tz = Path(td) / "no_thermal"
+            self.assertEqual(
+                sct.read_cpu_temps(hwmon_root=str(missing_hw), thermal_root=str(missing_tz)),
+                {"source": None, "temp_c": None, "sensors": []},
+            )
+
+            # Unreadable existing directories (iterdir raises PermissionError)
+            existing_hw = Path(td) / "hw_unreadable"
+            existing_tz = Path(td) / "tz_unreadable"
+            existing_hw.mkdir()
+            existing_tz.mkdir()
+            with mock.patch.object(Path, "iterdir", side_effect=PermissionError("denied")):
+                self.assertEqual(
+                    sct.read_cpu_temps(hwmon_root=str(existing_hw), thermal_root=str(existing_tz)),
+                    {"source": None, "temp_c": None, "sensors": []},
+                )
+
+            # coretemp recognition (prefers Package id 0 over hotter core)
+            hw_core = Path(td) / "hw_core"
+            hw0 = hw_core / "hwmon0"
+            hw0.mkdir(parents=True)
+            (hw0 / "name").write_text("coretemp\n", encoding="utf-8")
+            (hw0 / "temp1_label").write_text("Package id 0\n", encoding="utf-8")
+            (hw0 / "temp1_input").write_text("68000\n", encoding="utf-8")
+            (hw0 / "temp2_label").write_text("Core 0\n", encoding="utf-8")
+            (hw0 / "temp2_input").write_text("72000\n", encoding="utf-8")
+            res_core = sct.read_cpu_temps(hwmon_root=str(hw_core), thermal_root=str(missing_tz))
+            self.assertEqual(res_core["source"], "coretemp")
+            self.assertEqual(res_core["temp_c"], 68.0)
+            self.assertEqual(len(res_core["sensors"]), 2)
+
+            # zenpower recognition
+            hw_zen = Path(td) / "hw_zen"
+            hwz = hw_zen / "hwmon0"
+            hwz.mkdir(parents=True)
+            (hwz / "name").write_text("zenpower\n", encoding="utf-8")
+            (hwz / "temp1_label").write_text("Tdie\n", encoding="utf-8")
+            (hwz / "temp1_input").write_text("74500\n", encoding="utf-8")
+            res_zen = sct.read_cpu_temps(hwmon_root=str(hw_zen), thermal_root=str(missing_tz))
+            self.assertEqual(res_zen["source"], "zenpower")
+            self.assertEqual(res_zen["temp_c"], 74.5)
+
+    def test_inspect_group_evidence_guards_and_local_logs(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            proc_root = root / "proc"
+            log_dir = root / "logs"
+            log_dir.mkdir()
+            log1 = log_dir / "worker1.log"
+            log2 = log_dir / "worker2.log"
+            log1.write_text("init\nstep 42 done\n", encoding="utf-8")
+            log2.write_text("other worker\n", encoding="utf-8")
+            task_file = root / "tasks.txt"
+            task_file.write_text("task_a\n\ntask_b\ntask_c\n", encoding="utf-8")
+
+            # Synthetic /proc/1001/fd with local log symlink
+            fd_dir_1001 = proc_root / "1001" / "fd"
+            fd_dir_1001.mkdir(parents=True)
+            os.symlink(str(log1), fd_dir_1001 / "1")
+            os.symlink("pipe:[111]", fd_dir_1001 / "0")
+
+            mounts = {"/": "ext4", "/mnt/remote": "fuse.sshfs", "/mnt/nfs": "nfs4"}
+            now_epoch = time.time() + 1.0
+
+            # 1. allow_file_stat=False skips os.stat() completely
+            with mock.patch("os.stat", side_effect=AssertionError("os.stat must not be called")):
+                ev_no_stat = sct.inspect_group_evidence(
+                    members=[{"pid": 1001, "fd_sizes_t0": {str(log1): 1}}],
+                    launcher={"xargs_task_file": str(task_file)},
+                    mount_fstypes=mounts,
+                    allow_file_stat=False,
+                    now_epoch=now_epoch,
+                    proc_root=str(proc_root),
+                )
+            self.assertEqual(ev_no_stat["regular_log_files"], 0)
+            self.assertEqual(ev_no_stat["grew_in_window"], 0)
+            self.assertEqual(ev_no_stat["log_dir_files"], 0)
+            self.assertIsNone(ev_no_stat["xargs_task_total"])
+            self.assertTrue(ev_no_stat["all_sockets_or_pipes"])
+
+            # 2. Mount-stall guard skips FUSE/NFS FD targets and task files
+            fd_dir_1002 = proc_root / "1002" / "fd"
+            fd_dir_1002.mkdir(parents=True)
+            os.symlink("/mnt/remote/fuse_out.log", fd_dir_1002 / "1")
+            os.symlink("/mnt/nfs/nfs_err.log", fd_dir_1002 / "2")
+            with mock.patch("os.stat", side_effect=AssertionError("os.stat must not be called for remote FS")):
+                ev_remote = sct.inspect_group_evidence(
+                    members=[{"pid": 1002, "fd_sizes_t0": {}}],
+                    launcher={"xargs_task_file": "/mnt/nfs/tasks.txt"},
+                    mount_fstypes=mounts,
+                    allow_file_stat=True,
+                    now_epoch=now_epoch,
+                    proc_root=str(proc_root),
+                )
+            self.assertEqual(ev_remote["regular_log_files"], 0)
+            self.assertIsNone(ev_remote["xargs_task_total"])
+
+            # 3. Local regular log growth, tail reading, log_dir_files, and xargs_task_total
+            ev_local = sct.inspect_group_evidence(
+                members=[{"pid": 1001, "fd_sizes_t0": {str(log1): 5}}],
+                launcher={"xargs_task_file": str(task_file)},
+                mount_fstypes=mounts,
+                allow_file_stat=True,
+                now_epoch=now_epoch,
+                proc_root=str(proc_root),
+            )
+            self.assertEqual(ev_local["regular_log_files"], 1)
+            self.assertEqual(ev_local["grew_in_window"], 1)
+            self.assertEqual(ev_local["sample_log_tail"], "step 42 done")
+            self.assertEqual(ev_local["newest_log_name"], "worker1.log")
+            self.assertEqual(ev_local["log_dir_files"], 2)
+            self.assertEqual(ev_local["log_dir_recent_60s"], 2)
+            self.assertEqual(ev_local["recently_modified_60s"], 1)
+            self.assertEqual(ev_local["xargs_task_total"], 3)
 
 
 class TestProductivityClassifiers(unittest.TestCase):
@@ -397,8 +580,125 @@ class TestProductivityClassifiers(unittest.TestCase):
         self.assertIn("=== What Is Using CPU ===", txt)
         self.assertIn("=== Bottleneck / Next Steps ===", txt)
 
+    def test_classify_overall_verdict_bottlenecks_and_issue_invariant(self) -> None:
+        base_cpu = {"us": 5.0, "sy": 2.0, "wa": 0.0, "id": 93.0, "ni": 0.0, "hi": 0.0, "si": 0.0, "st": 0.0}
+        base_load = {"load1": 1.0, "load5": 1.0, "load15": 1.0, "cpus": 16}
+        base_psi = {"cpu": {"some": {"avg10": 0.0}}, "io": {"some": {"avg10": 0.0}}, "memory": {"some": {"avg10": 0.0}}}
+        base_mem = {"mem_avail_gib": 32.0, "mem_total_gib": 64.0, "dirty_mib": 1.0, "swap_used_gib": 0.0, "swap_total_gib": 8.0}
+        base_disks = [{"device": "nvme0n1", "util_pct": 1.0}]
+
+        # HEALTHY_IDLE
+        v_idle = sct.classify_overall_verdict(base_cpu, base_load, base_psi, base_mem, base_disks, 1, 0, [])
+        self.assertEqual(v_idle["bottleneck"], "HEALTHY_IDLE")
+        self.assertEqual(v_idle["productivity"], "HEALTHY_IDLE")
+        self.assertFalse(v_idle["is_issue"])
+        self.assertEqual(v_idle["next_steps"], ["No immediate intervention needed."])
+
+        # IO_WAIT_SATURATION (with empty groups still flags is_issue=True)
+        v_io = sct.classify_overall_verdict(
+            {**base_cpu, "wa": 25.0, "id": 68.0},
+            base_load,
+            base_psi,
+            base_mem,
+            [{"device": "nvme0n1", "util_pct": 92.0}],
+            2,
+            4,
+            [],
+        )
+        self.assertEqual(v_io["bottleneck"], "IO_WAIT_SATURATION")
+        self.assertTrue(v_io["is_issue"])
+        for step in v_io["next_steps"]:
+            self.assertNotIn("No immediate intervention needed.", step)
+
+        # MEMORY_PRESSURE (low mem_avail_gib)
+        v_mem = sct.classify_overall_verdict(
+            base_cpu,
+            base_load,
+            {**base_psi, "memory": {"some": {"avg10": 24.0}}},
+            {**base_mem, "mem_avail_gib": 0.4},
+            base_disks,
+            2,
+            0,
+            [],
+        )
+        self.assertEqual(v_mem["bottleneck"], "MEMORY_PRESSURE")
+        self.assertTrue(v_mem["is_issue"])
+        for step in v_mem["next_steps"]:
+            self.assertNotIn("No immediate intervention needed.", step)
+
+        # STALLED
+        stalled_grp = {
+            "workload": "hung_writer",
+            "count": 4,
+            "pids": [201, 202],
+            "cpu_pct_total": 0.5,
+            "cores_equiv": 0.01,
+            "rss_total_mib": 120.0,
+            "productivity": "STALLED",
+            "is_issue": True,
+            "evidence": "8 D-state threads in nfs_wait_on_request with 0.00 MB/s I/O and 0 turnover",
+        }
+        v_stalled = sct.classify_overall_verdict(base_cpu, base_load, base_psi, base_mem, base_disks, 0, 8, [stalled_grp])
+        self.assertEqual(v_stalled["productivity"], "STALLED")
+        self.assertTrue(v_stalled["is_issue"])
+        for step in v_stalled["next_steps"]:
+            self.assertNotIn("No immediate intervention needed.", step)
+
+        # THRASHING (takes precedence over STALLED)
+        thrash_grp = {
+            "workload": "rust-lld",
+            "count": 12,
+            "pids": [301, 302],
+            "cpu_pct_total": 12.0,
+            "cores_equiv": 0.12,
+            "rss_total_mib": 4096.0,
+            "productivity": "THRASHING",
+            "is_issue": True,
+            "evidence": "64 D-state threads (dirty=12.80 GiB, disk_util=99.2%)",
+        }
+        v_thrash = sct.classify_overall_verdict(
+            {**base_cpu, "wa": 45.0},
+            base_load,
+            base_psi,
+            base_mem,
+            [{"device": "nvme0n1", "util_pct": 99.2}],
+            4,
+            64,
+            [stalled_grp, thrash_grp],
+        )
+        self.assertEqual(v_thrash["bottleneck"], "IO_WAIT_SATURATION")
+        self.assertEqual(v_thrash["productivity"], "THRASHING")
+        self.assertTrue(v_thrash["is_issue"])
+        for step in v_thrash["next_steps"]:
+            self.assertNotIn("No immediate intervention needed.", step)
+
 
 class TestCLIValidation(unittest.TestCase):
+    def _fake_report(self, timestamp: str = "2026-11-25T21:00:00-05:00", is_issue: bool = False) -> dict[str, object]:
+        return {
+            "version": sct.VERSION,
+            "timestamp": timestamp,
+            "sample_sec": 0.3,
+            "verdict": {
+                "bottleneck": "CPU_COMPUTE_BOUND" if is_issue else "HEALTHY_IDLE",
+                "productivity": "SUSPICIOUS_ACTIVITY" if is_issue else "HEALTHY_IDLE",
+                "oversubscribed": False,
+                "is_issue": is_issue,
+                "summary": "Suspicious activity." if is_issue else "Idle.",
+                "next_steps": ["Inspect PID 99."] if is_issue else ["No immediate intervention needed."],
+            },
+            "cpu_pct": {"us": 90.0 if is_issue else 1.0, "sy": 0.0, "wa": 0.0, "id": 10.0 if is_issue else 99.0, "ni": 0.0, "hi": 0.0, "si": 0.0, "st": 0.0},
+            "load": {"load1": 1.0, "load5": 1.0, "load15": 1.0, "cpus": 8, "r_threads": 1, "d_threads": 0},
+            "turnover": {"started": 0, "exited": 0, "total_procs": 100},
+            "psi": {},
+            "memory": {"mem_avail_gib": 10.0, "mem_total_gib": 32.0, "dirty_mib": 1.0, "swap_used_gib": 0.0, "swap_total_gib": 8.0},
+            "disks": [],
+            "gpus": [],
+            "cpu_temps": {"source": None, "temp_c": None, "sensors": []},
+            "nvme_max_temp_c": None,
+            "workloads": [],
+        }
+
     def test_invalid_bounds_exit_1(self) -> None:
         for bad_args in (
             ["--interval", "0.05"],
@@ -413,33 +713,55 @@ class TestCLIValidation(unittest.TestCase):
             self.assertIn("error:", err.getvalue())
 
     def test_exit_on_issue_code_3(self) -> None:
-        fake_rep = {
-            "version": sct.VERSION,
-            "timestamp": "2026-11-25T21:00:00-05:00",
-            "sample_sec": 0.3,
-            "verdict": {
-                "bottleneck": "CPU_COMPUTE_BOUND",
-                "productivity": "SUSPICIOUS_ACTIVITY",
-                "oversubscribed": False,
-                "is_issue": True,
-                "summary": "Suspicious activity.",
-                "next_steps": ["Inspect PID 99."],
-            },
-            "cpu_pct": {"us": 90.0, "sy": 0.0, "wa": 0.0, "id": 10.0, "ni": 0.0, "hi": 0.0, "si": 0.0, "st": 0.0},
-            "load": {"load1": 1.0, "load5": 1.0, "load15": 1.0, "cpus": 8, "r_threads": 1, "d_threads": 0},
-            "turnover": {"started": 0, "exited": 0, "total_procs": 100},
-            "psi": {},
-            "memory": {"mem_avail_gib": 10.0, "mem_total_gib": 32.0, "dirty_mib": 1.0, "swap_used_gib": 0.0, "swap_total_gib": 8.0},
-            "disks": [],
-            "gpus": [],
-            "cpu_temps": {"source": None, "temp_c": None, "sensors": []},
-            "nvme_max_temp_c": None,
-            "workloads": [],
-        }
+        fake_rep = self._fake_report(is_issue=True)
         out = io.StringIO()
         with mock.patch.object(sct, "triage_cpu", return_value=fake_rep), redirect_stdout(out):
             rc = sct.main(["--json", "--exit-on-issue"])
         self.assertEqual(rc, 3)
+
+    def test_append_jsonl_log_and_cli_watch_2(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            direct_path = Path(td) / "sub" / "direct.jsonl"
+            sct.append_jsonl_log(direct_path, {"b": 2, "a": 1})
+            sct.append_jsonl_log(direct_path, {"b": 3, "a": 4})
+            raw_lines = direct_path.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(raw_lines, ['{"a":1,"b":2}', '{"a":4,"b":3}'])
+
+            cli_log = Path(td) / "nested" / "cli.jsonl"
+            rep1 = self._fake_report(timestamp="2026-12-03T18:00:00-05:00")
+            rep2 = self._fake_report(timestamp="2026-12-03T18:00:01-05:00")
+
+            out = io.StringIO()
+            err = io.StringIO()
+            with (
+                mock.patch.object(sct, "triage_cpu", side_effect=[rep1, rep2]),
+                redirect_stdout(out),
+                redirect_stderr(err),
+            ):
+                rc = sct.main(["--json", "--watch", "2", "--verbose", "--append-log", str(cli_log)])
+            self.assertEqual(rc, 0)
+            self.assertIn(f"append_log={cli_log}", err.getvalue())
+            logged_lines = cli_log.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(logged_lines), 2)
+            self.assertEqual(json.loads(logged_lines[0])["timestamp"], rep1["timestamp"])
+            self.assertEqual(json.loads(logged_lines[1])["timestamp"], rep2["timestamp"])
+
+    def test_append_log_oserror_returns_exit_1(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            blocker = Path(td) / "not_a_dir"
+            blocker.write_text("file", encoding="utf-8")
+            bad_log = blocker / "cpu.jsonl"
+            fake_rep = self._fake_report()
+            out = io.StringIO()
+            err = io.StringIO()
+            with (
+                mock.patch.object(sct, "triage_cpu", return_value=fake_rep),
+                redirect_stdout(out),
+                redirect_stderr(err),
+            ):
+                rc = sct.main(["--json", "--append-log", str(bad_log)])
+            self.assertEqual(rc, 1)
+            self.assertIn("error:", err.getvalue())
 
 
 if __name__ == "__main__":

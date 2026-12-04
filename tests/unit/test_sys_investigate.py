@@ -695,11 +695,51 @@ class TestDiffLog(unittest.TestCase):
             "overlapping_workloads": [{"group": "tool:cargo", "count": 2}] if is_issue else [],
         }
 
+    def _make_mem_snapshot(
+        self,
+        ts: str,
+        status: str = "HEALTHY",
+        is_issue: bool = False,
+        mem_avail_gib: float = 64.0,
+        swap_used_pct: float = 0.0,
+        psi_some10: float = 0.0,
+        psi_full10: float = 0.0,
+        growers: list[dict] | None = None,
+        oom_risk: list[dict] | None = None,
+    ) -> dict:
+        return {
+            "timestamp": ts,
+            "sample_sec": 2.0,
+            "verdict": {
+                "status": status,
+                "is_issue": is_issue,
+                "reasons": [],
+                "recommendations": [],
+            },
+            "memory": {
+                "mem_total_gib": 128.0,
+                "mem_avail_gib": mem_avail_gib,
+                "mem_avail_pct": round(100.0 * mem_avail_gib / 128.0, 1),
+                "swap_total_gib": 32.0,
+                "swap_used_gib": round(32.0 * swap_used_pct / 100.0, 2),
+                "swap_used_pct": swap_used_pct,
+                "dirty_gib": 0.02,
+            },
+            "psi": {
+                "some": {"avg10": psi_some10, "avg60": psi_some10, "avg300": 0.0, "total": 0.0},
+                "full": {"avg10": psi_full10, "avg60": psi_full10, "avg300": 0.0, "total": 0.0},
+            },
+            "top_rss": [{"pid": 1001, "comm": "python3", "rss_mib": 4096.0, "oom_score": 450}],
+            "top_growers": growers or [],
+            "top_swap": [],
+            "top_oom_risk": oom_risk or [],
+        }
+
     def test_version_constant_and_cli_flag(self) -> None:
-        self.assertEqual(si.VERSION, "0.5.0")
+        self.assertEqual(si.VERSION, "0.6.0")
         r = subprocess.run([sys.executable, str(SCRIPT), "--version"], capture_output=True, text=True, check=False)
         self.assertEqual(r.returncode, 0)
-        self.assertIn("0.5.0", r.stdout)
+        self.assertIn("0.6.0", r.stdout)
 
     def test_load_jsonl_log_skips_blanks_and_records_corrupt_lines(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -938,6 +978,163 @@ class TestDiffLog(unittest.TestCase):
             self.assertIn("error:", r_empty.stderr)
             self.assertNotIn("Traceback", r_empty.stderr)
             self.assertEqual(len(r_empty.stderr.strip().splitlines()), 1)
+
+    def test_glob_multifile_loading_chronological_sort_and_missing_glob(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            # Name later-timestamp file alphabetically first to verify chronological timestamp sort
+            f_a = root / "inv-a.jsonl"
+            f_b = root / "inv-b.jsonl"
+            (root / "inv-skip.jsonl").mkdir()
+
+            f_a.write_text(
+                json.dumps(self._make_snapshot("2026-11-23T10:02:00+00:00", dirty_gib=0.2)) + "\n"
+                + "{corrupt\n"
+                + json.dumps(self._make_snapshot("2026-11-23T10:03:00+00:00", dirty_gib=0.3)) + "\n",
+                encoding="utf-8",
+            )
+            f_b.write_text(
+                json.dumps(self._make_snapshot("2026-11-23T10:00:00+00:00", dirty_gib=0.05)) + "\n"
+                + json.dumps(self._make_snapshot("2026-11-23T10:01:00+00:00", dirty_gib=0.1)) + "\n",
+                encoding="utf-8",
+            )
+
+            pattern = str(root / "inv-*.jsonl")
+            snaps, corrupt = si.load_jsonl_log(pattern)
+            self.assertEqual(
+                [s["timestamp"] for s in snaps],
+                [
+                    "2026-11-23T10:00:00+00:00",
+                    "2026-11-23T10:01:00+00:00",
+                    "2026-11-23T10:02:00+00:00",
+                    "2026-11-23T10:03:00+00:00",
+                ],
+            )
+            self.assertEqual(corrupt, [{"line": 2, "error": corrupt[0]["error"], "file": "inv-a.jsonl"}])
+
+            rep = si.diff_jsonl_logs(pattern)
+            self.assertEqual(rep["source_tool"], "sys-investigate")
+            self.assertEqual(rep["matched_files"], [str(f_a), str(f_b)])
+            self.assertEqual(rep["summary"]["snapshot_count"], 4)
+            self.assertEqual(rep["summary"]["time_range"]["first"], "2026-11-23T10:00:00+00:00")
+            self.assertEqual(rep["summary"]["time_range"]["last"], "2026-11-23T10:03:00+00:00")
+            txt = si.render_diff_text(rep)
+            self.assertIn("Source    : sys-investigate (2 files)", txt)
+
+            miss_pattern = str(root / "missing-*.jsonl")
+            with self.assertRaises(FileNotFoundError):
+                si.load_jsonl_log(miss_pattern)
+
+            r_miss = subprocess.run(
+                [sys.executable, str(SCRIPT), "--diff-log", miss_pattern],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r_miss.returncode, 1)
+            self.assertIn("error:", r_miss.stderr)
+            self.assertNotIn("Traceback", r_miss.stderr)
+
+    def test_sys_mem_watch_single_file_degrading_trend_and_offenders(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "mem.jsonl"
+            rows = [
+                self._make_mem_snapshot("2026-11-23T10:00:00+00:00", mem_avail_gib=64.0, swap_used_pct=2.0, psi_some10=0.5),
+                self._make_mem_snapshot("2026-11-23T10:01:00+00:00", mem_avail_gib=58.0, swap_used_pct=4.0, psi_some10=1.5),
+                self._make_mem_snapshot(
+                    "2026-11-23T10:02:00+00:00",
+                    mem_avail_gib=12.0,
+                    swap_used_pct=30.0,
+                    psi_some10=24.0,
+                    growers=[{"pid": 500, "comm": "leaky_worker", "rss_delta_mib": 512.0}],
+                    oom_risk=[
+                        {"pid": 500, "comm": "leaky_worker", "oom_score": 780},
+                        {"pid": 501, "comm": "low_oom", "oom_score": 100},
+                    ],
+                ),
+                self._make_mem_snapshot(
+                    "2026-11-23T10:03:00+00:00",
+                    mem_avail_gib=10.0,
+                    swap_used_pct=40.0,
+                    psi_some10=32.0,
+                    growers=[{"pid": 500, "comm": "leaky_worker", "rss_delta_mib": 640.0}],
+                    oom_risk=[
+                        {"pid": 500, "comm": "leaky_worker", "oom_score": 820},
+                        {"pid": 501, "comm": "low_oom", "oom_score": 150},
+                    ],
+                ),
+            ]
+            p.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+
+            rep = si.diff_jsonl_logs(p)
+            self.assertEqual(rep["source_tool"], "sys-mem-watch")
+            self.assertEqual(rep["matched_files"], [str(p)])
+            self.assertNotIn("baseline_matched_files", rep)
+            self.assertEqual(rep["earliest_vs_latest"]["deltas"]["mem_psi_some10"]["before"], 0.5)
+            self.assertEqual(rep["earliest_vs_latest"]["deltas"]["mem_psi_some10"]["after"], 32.0)
+            self.assertEqual(rep["verdict"]["status"], "DEGRADING")
+            self.assertTrue(rep["verdict"]["is_issue"])
+            reasons_joined = " ".join(rep["verdict"]["reasons"])
+            self.assertIn("avg swap usage rose 3.0% -> 35.0%", reasons_joined)
+            self.assertIn("avg memory PSI some10 rose 1.0% -> 28.0%", reasons_joined)
+            self.assertEqual(rep["recurring_offenders"]["mem_grower_comms"], [{"comm": "leaky_worker", "snapshots": 2}])
+            self.assertEqual(rep["recurring_offenders"]["oom_risk_comms"], [{"comm": "leaky_worker", "snapshots": 2}])
+
+            txt = si.render_diff_text(rep)
+            self.assertIn("Source    : sys-mem-watch", txt)
+            self.assertIn("Recurring Offenders", txt)
+            self.assertIn("Mem-Grow : leaky_worker(2)", txt)
+            self.assertIn("OOM-Risk : leaky_worker(2)", txt)
+
+    def test_sys_mem_watch_two_file_diff_baseline_cli(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            base = root / "mem_base.jsonl"
+            target = root / "mem_target.jsonl"
+            base_rows = [
+                self._make_mem_snapshot(f"2026-11-23T09:0{i}:00+00:00", mem_avail_gib=80.0, swap_used_pct=1.0, psi_some10=0.2)
+                for i in range(3)
+            ]
+            target_rows = [
+                self._make_mem_snapshot(
+                    f"2026-11-23T10:0{i}:00+00:00",
+                    status="HIGH_MEMORY_PRESSURE",
+                    is_issue=True,
+                    mem_avail_gib=8.0,
+                    swap_used_pct=42.0,
+                    psi_some10=30.0,
+                    growers=[{"pid": 900, "comm": "cargo", "rss_delta_mib": 256.0}],
+                    oom_risk=[{"pid": 900, "comm": "cargo", "oom_score": 650}],
+                )
+                for i in range(3)
+            ]
+            base.write_text("\n".join(json.dumps(r) for r in base_rows) + "\n", encoding="utf-8")
+            target.write_text("\n".join(json.dumps(r) for r in target_rows) + "\n", encoding="utf-8")
+
+            r = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--diff-log",
+                    str(target),
+                    "--diff-baseline",
+                    str(base),
+                    "--json",
+                    "--exit-on-issue",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r.returncode, 3, msg=r.stderr)
+            data = json.loads(r.stdout)
+            self.assertEqual(data["comparison_mode"], "two_file")
+            self.assertEqual(data["source_tool"], "sys-mem-watch")
+            self.assertEqual(data["matched_files"], [str(target)])
+            self.assertEqual(data["baseline_matched_files"], [str(base)])
+            self.assertEqual(data["verdict"]["status"], "DEGRADING")
+            self.assertEqual(data["recurring_offenders"]["mem_grower_comms"], [{"comm": "cargo", "snapshots": 3}])
+            self.assertEqual(data["recurring_offenders"]["oom_risk_comms"], [{"comm": "cargo", "snapshots": 3}])
 
 
 class TestCLIValidation(unittest.TestCase):
