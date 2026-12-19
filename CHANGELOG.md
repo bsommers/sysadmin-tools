@@ -4,6 +4,15 @@ All notable changes to `sysadmin-tools` are documented in this file.
 
 The format adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Reaped-Child (`cutime` + `cstime`) Fork/Exec Storm Detection** (`sys-cpu-triage`, `sys-investigate`):
+  - Added `parse_proc_stat_full()` (keeping `parse_proc_stat()` 6-tuple intact) and `utime`/`stime`/`cutime`/`cstime` tracking on `ProcSnap` with exited-child baseline subtraction, PID 1 / `systemd` / `init` exclusion, and `cpus * CLK_TCK * dt_sec` core-budget clamping.
+  - `sys-cpu-triage`: collapses randomized inline `-c`/`-e` IDs/hex tokens and long spaced `argv[0]` binaries in `normalize_workload_key()`, applies `--min-cpu` at the group level so hundreds of low-CPU shell loops aggregate cleanly, classifies high-`cstime` zero-output fork/exec storms as `SUSPICIOUS` (`is_issue=True`), reports `reaped_child_cpu_pct` + `unaccounted_cpu_pct`, and recommends `sys-systemd-watch` on large unaccounted CPU gaps.
+  - `sys-investigate`: adds `compute_fork_storm_families()`, `child_cpu_pct` on `proc_metrics`, `top_child_cpu` in JSON/text/Markdown output, and `SUSPECTED_SPIN_OR_RUNAWAY` verdict escalation when fork/exec storms are active.
+  - Expanded unit/smoke tests to **217 tests** (`182` unit, `35` smoke via `./scripts/verify.sh`) and documented the `2026-12-04` `bt-quit-*` incident in `docs/NOTES.md`.
+
 ## [v0.6.0] - 2026-12-03
 
 ### Added

@@ -35,15 +35,23 @@ class TestCLISmoke(unittest.TestCase):
             "nvme_health",
             "thermal_zones",
             "top_cpu",
+            "top_child_cpu",
             "d_state_top",
         ):
             self.assertIn(key, data)
         self.assertIsInstance(data["nvme_health"], list)
         self.assertIsInstance(data["thermal_zones"], list)
+        self.assertIsInstance(data["top_child_cpu"], list)
         for nvme in data["nvme_health"]:
             for k in ("controller", "model", "state", "temp_c", "temp_max_c", "temp_crit_c", "alarm", "thermal_status", "sensors"):
                 self.assertIn(k, nvme)
             self.assertIn(nvme["thermal_status"], {"OK", "WARM", "CRITICAL"})
+        for row in data["top_cpu"] + data["top_io"]:
+            self.assertIn("child_cpu_pct", row)
+            self.assertIsInstance(row["child_cpu_pct"], (int, float))
+        for fam in data["top_child_cpu"]:
+            for k in ("family", "count", "orphan_count", "child_cpu_pct", "child_sys_pct", "sys_ratio", "self_cpu_pct", "oldest_elapsed", "pids", "sample_cmd"):
+                self.assertIn(k, fam)
         for row in data["top_cpu"] + data["top_io"] + data["d_state_top"]:
             self.assertIn("cgroup", row)
             self.assertIsInstance(row["cgroup"], str)

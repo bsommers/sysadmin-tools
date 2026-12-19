@@ -26,6 +26,7 @@ import datetime as dt
 import glob
 import json
 import os
+import re
 import signal
 import sys
 import time
@@ -677,8 +678,8 @@ def read_proc_cgroup(pid: int, proc_root: str = "/proc") -> str:
     return parse_cgroup_text(txt)
 
 
-def parse_proc_stat(stat_txt: str) -> tuple[str, str, int, int, int, int] | None:
-    """Return (comm, state, ppid, utime, stime, starttime) from /proc/<pid>/stat."""
+def parse_proc_stat_full(stat_txt: str) -> tuple[str, str, int, int, int, int, int, int] | None:
+    """Return (comm, state, ppid, utime, stime, cutime, cstime, starttime) from /proc/<pid>/stat."""
     lp = stat_txt.find("(")
     rp = stat_txt.rfind(")")
     if lp == -1 or rp == -1 or rp <= lp:
@@ -692,10 +693,21 @@ def parse_proc_stat(stat_txt: str) -> tuple[str, str, int, int, int, int] | None
         ppid = int(fields[1])
         utime = int(fields[11])
         stime = int(fields[12])
+        cutime = int(fields[13])
+        cstime = int(fields[14])
         starttime = int(fields[19])
-        return comm, state, ppid, utime, stime, starttime
+        return comm, state, ppid, utime, stime, cutime, cstime, starttime
     except ValueError:
         return None
+
+
+def parse_proc_stat(stat_txt: str) -> tuple[str, str, int, int, int, int] | None:
+    """Return (comm, state, ppid, utime, stime, starttime) from /proc/<pid>/stat."""
+    parsed = parse_proc_stat_full(stat_txt)
+    if parsed is None:
+        return None
+    comm, state, ppid, utime, stime, _cutime, _cstime, starttime = parsed
+    return comm, state, ppid, utime, stime, starttime
 
 
 @dataclasses.dataclass
@@ -714,6 +726,10 @@ class ProcSnap:
     rss_mib: float
     d_threads: dict[str, int]
     r_threads: int
+    utime: int = 0
+    stime: int = 0
+    cutime: int = 0
+    cstime: int = 0
 
 
 def snapshot_procs(inspect_threads: bool = True, include_self: bool = False) -> dict[int, ProcSnap]:
@@ -734,10 +750,10 @@ def snapshot_procs(inspect_threads: bool = True, include_self: bool = False) -> 
         st_txt = read_text(f"{pdir}/stat")
         if not st_txt:
             continue
-        parsed = parse_proc_stat(st_txt)
+        parsed = parse_proc_stat_full(st_txt)
         if not parsed:
             continue
-        comm, state, ppid, utime, stime, starttime = parsed
+        comm, state, ppid, utime, stime, cutime, cstime, starttime = parsed
 
         raw_cmd = read_bytes(f"{pdir}/cmdline")
         if raw_cmd:
@@ -802,6 +818,10 @@ def snapshot_procs(inspect_threads: bool = True, include_self: bool = False) -> 
             rss_mib=rss_mib,
             d_threads=d_threads,
             r_threads=r_threads,
+            utime=utime,
+            stime=stime,
+            cutime=cutime,
+            cstime=cstime,
         )
     return snaps
 
@@ -869,6 +889,133 @@ def detect_overlapping_workloads(snaps: dict[int, ProcSnap], uptime: float) -> l
     return findings
 
 
+_UUID_RE = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
+_HEX_0X_RE = re.compile(r"\b0x[0-9a-fA-F]{4,}\b")
+_HEX_8_RE = re.compile(r"(?<![a-zA-Z0-9])[0-9a-fA-F]{8,}(?![a-zA-Z0-9])")
+_HEX_TOK_RE = re.compile(r"(?<![a-zA-Z0-9])(?=[0-9a-fA-F]*[0-9])[0-9a-fA-F]{6,}(?![a-zA-Z0-9])")
+_LONG_NUM_RE = re.compile(r"(?<![0-9])[0-9]{4,}(?![0-9])")
+
+
+def _normalize_fork_family(comm: str, cmdline: str) -> str:
+    cmd = (cmdline or "").strip()
+    if not cmd or cmd.startswith("["):
+        return cmd[:60] or comm
+    toks = cmd.split()
+    prog = os.path.basename(toks[0])
+    shell = comm if comm in ("sh", "bash", "zsh") else (prog if prog in ("sh", "bash", "zsh") else None)
+    if shell is not None:
+        c_idx = next(
+            (
+                i
+                for i, t in enumerate(toks[1:], start=1)
+                if t == "-c" or (t.startswith("-") and t.endswith("c") and t[1:-1].isalpha())
+            ),
+            None,
+        )
+        if c_idx is not None and c_idx + 1 < len(toks):
+            body = " ".join(toks[c_idx + 1 :])
+            body = _UUID_RE.sub("<UUID>", body)
+            body = _HEX_0X_RE.sub("<HEX>", body)
+            body = _HEX_8_RE.sub("<N>", body)
+            body = _HEX_TOK_RE.sub("<N>", body)
+            body = _LONG_NUM_RE.sub("<N>", body)
+            return _truncate_label(f"{shell} -c {body}", 80)
+    if len(toks) >= 2:
+        return f"{comm} {toks[1]}"[:60]
+    return cmd[:60] or comm
+
+
+def compute_fork_storm_families(
+    procs0: dict[int, ProcSnap],
+    procs1: dict[int, ProcSnap],
+    dt_sec: float,
+    cpus: int,
+    uptime: float,
+) -> tuple[dict[int, tuple[float, float]], list[dict[str, Any]]]:
+    """Compute per-process reaped child CPU (cutime+cstime) with exited-child baseline subtraction."""
+    if dt_sec <= 0:
+        return {}, []
+
+    # Subtract pre-window ticks of children present in procs0 that exited and were reaped before procs1.
+    exited_u: dict[int, int] = defaultdict(int)
+    exited_s: dict[int, int] = defaultdict(int)
+    for pid, p0 in procs0.items():
+        p1 = procs1.get(pid)
+        if p1 is None or p1.starttime != p0.starttime:
+            exited_u[p0.ppid] += max(0, p0.utime + p0.cutime)
+            exited_s[p0.ppid] += max(0, p0.stime + p0.cstime)
+
+    max_ticks = int(max(1, cpus) * CLK_TCK * dt_sec)
+    child_cpu_map: dict[int, tuple[float, float]] = {}
+    groups: dict[str, list[tuple[ProcSnap, float, float, float]]] = defaultdict(list)
+
+    for pid, p1 in procs1.items():
+        p0 = procs0.get(pid)
+        if not p0 or p0.starttime != p1.starttime:
+            continue
+        if pid == 1 or p1.comm in ("systemd", "init"):
+            adj_d_cu = 0
+            adj_d_cs = 0
+        else:
+            adj_d_cu = max(0, (p1.cutime - p0.cutime) - exited_u[pid])
+            adj_d_cs = max(0, (p1.cstime - p0.cstime) - exited_s[pid])
+            total_adj = adj_d_cu + adj_d_cs
+            if max_ticks <= 0:
+                adj_d_cu = 0
+                adj_d_cs = 0
+            elif total_adj > max_ticks:
+                adj_d_cu = round(adj_d_cu * max_ticks / total_adj)
+                adj_d_cs = max(0, max_ticks - adj_d_cu)
+
+        child_cpu_pct = round(100.0 * ((adj_d_cu + adj_d_cs) / CLK_TCK) / dt_sec, 1)
+        child_sys_pct = round(100.0 * (adj_d_cs / CLK_TCK) / dt_sec, 1)
+        child_cpu_map[pid] = (child_cpu_pct, child_sys_pct)
+
+        if child_cpu_pct >= 0.5:
+            self_cpu_pct = 100.0 * (max(0, p1.cpu_ticks - p0.cpu_ticks) / CLK_TCK) / dt_sec
+            sig = _normalize_fork_family(p1.comm, p1.cmdline)
+            groups[sig].append((p1, child_cpu_pct, child_sys_pct, self_cpu_pct))
+
+    families: list[dict[str, Any]] = []
+    for sig, members in groups.items():
+        tot_child_cpu = round(sum(m[1] for m in members), 1)
+        if tot_child_cpu < 10.0:
+            continue
+        tot_child_sys = round(sum(m[2] for m in members), 1)
+        tot_self_cpu = round(sum(m[3] for m in members), 1)
+        sys_ratio = min(1.0, round(tot_child_sys / tot_child_cpu, 2)) if tot_child_cpu > 0 else 0.0
+
+        orphan_count = 0
+        for p1, _, _, _ in members:
+            if p1.ppid <= 1:
+                orphan_count += 1
+            else:
+                parent = procs1.get(p1.ppid)
+                if parent is not None and parent.comm == "systemd" and "--user" in parent.cmdline:
+                    orphan_count += 1
+
+        oldest_start = min(m[0].starttime for m in members)
+        oldest_elapsed = format_elapsed(uptime - oldest_start / CLK_TCK)
+        members_sorted = sorted(members, key=lambda m: (-m[1], m[0].starttime, m[0].pid))
+        families.append(
+            {
+                "family": sig,
+                "count": len(members),
+                "orphan_count": orphan_count,
+                "child_cpu_pct": tot_child_cpu,
+                "child_sys_pct": tot_child_sys,
+                "sys_ratio": sys_ratio,
+                "self_cpu_pct": tot_self_cpu,
+                "oldest_elapsed": oldest_elapsed,
+                "pids": [m[0].pid for m in members_sorted],
+                "sample_cmd": members_sorted[0][0].cmdline[:160],
+            }
+        )
+
+    families.sort(key=lambda f: (f["child_cpu_pct"], f["count"], f["family"]), reverse=True)
+    return child_cpu_map, families
+
+
 def classify_verdict(
     cpu: dict[str, float],
     load: dict[str, Any],
@@ -884,6 +1031,7 @@ def classify_verdict(
     top_io: list[dict[str, Any]] | None = None,
     d_state_top: list[dict[str, Any]] | None = None,
     nvme_health: list[dict[str, Any]] | None = None,
+    top_child_cpu: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     wa = cpu.get("wa", 0.0)
     busy_cpu = cpu.get("us", 0.0) + cpu.get("sy", 0.0) + cpu.get("ni", 0.0)
@@ -900,6 +1048,20 @@ def classify_verdict(
     mem_thrash = mem_some10 >= 20.0 or swap_pages_delta >= 1000 or mem["mem_avail_gib"] < 1.0
     cpu_bound = busy_cpu >= 70.0 or cpu_some10 >= 30.0
 
+    child_families = top_child_cpu or []
+    storm_families = [
+        f
+        for f in child_families
+        if f.get("child_cpu_pct", 0.0) >= 100.0 and f.get("sys_ratio", 0.0) >= 0.60
+    ]
+    tot_child_cpu = sum(f.get("child_cpu_pct", 0.0) for f in child_families)
+    tot_child_sys = sum(
+        f.get("child_sys_pct", f.get("child_cpu_pct", 0.0) * f.get("sys_ratio", 0.0))
+        for f in child_families
+    )
+    weighted_sys_ratio = (tot_child_sys / tot_child_cpu) if tot_child_cpu > 0 else 0.0
+    fork_storm = bool(storm_families) or (tot_child_cpu >= 150.0 and weighted_sys_ratio >= 0.60)
+
     if mem_thrash and io_bound:
         bottleneck = "MEMORY_SWAP_AND_IO_THRASH"
     elif mem_thrash:
@@ -908,7 +1070,7 @@ def classify_verdict(
         bottleneck = "MIXED_CPU_AND_IO"
     elif io_bound:
         bottleneck = "IO_WAIT_SATURATION"
-    elif cpu_bound:
+    elif cpu_bound or fork_storm:
         bottleneck = "CPU_COMPUTE_BOUND"
     else:
         bottleneck = "NORMAL_OR_IDLE"
@@ -995,7 +1157,9 @@ def classify_verdict(
         recommendations.append("Kill or throttle largest RSS processes to relieve memory pressure.")
     else:
         single_spinners = [p for p in top_cpu if p["cpu_pct"] >= 95.0 and p["io_total_mbs"] == 0.0 and p["elapsed_sec"] >= 300]
-        if single_spinners and busy_cpu < 15.0 * len(single_spinners) and turnover["started"] == 0 and turnover["exited"] == 0:
+        if fork_storm:
+            productivity = "SUSPECTED_SPIN_OR_RUNAWAY"
+        elif single_spinners and busy_cpu < 15.0 * len(single_spinners) and turnover["started"] == 0 and turnover["exited"] == 0:
             productivity = "SUSPECT_SPIN_LOOP"
             reasons.append(
                 f"Long-running CPU spinner(s) with zero I/O: "
@@ -1005,6 +1169,27 @@ def classify_verdict(
         else:
             productivity = "PRODUCTIVE_COMPUTE"
             reasons.append(f"CPU actively computing ({busy_cpu:.1f}% busy, iowait={wa:.1f}%, load1={load['load1']:.2f}).")
+
+    if fork_storm:
+        productivity = "SUSPECTED_SPIN_OR_RUNAWAY"
+        target_fams = storm_families or sorted(
+            child_families,
+            key=lambda f: f.get("child_cpu_pct", 0.0),
+            reverse=True,
+        )
+        lead = target_fams[0]
+        fam_summary = ", ".join(
+            f"{f['family']} x{f.get('count', 1)} ({f['child_cpu_pct']:.1f}% child CPU, sys_ratio={f['sys_ratio']:.2f})"
+            for f in target_fams[:3]
+        )
+        reasons.append(f"Fork/exec storm detected: {fam_summary}.")
+        sample_pids = ",".join(str(p) for p in (lead.get("pids") or [])[:5])
+        pid_note = f" (PIDs: {sample_pids})" if sample_pids else ""
+        orphan_note = f" [{lead['orphan_count']} orphaned]" if lead.get("orphan_count", 0) > 0 else ""
+        recommendations.append(
+            f"Inspect and terminate runaway fork/exec loop '{lead['family']}'{pid_note}{orphan_note}; "
+            "check parent test harness or leaked background shells."
+        )
 
     crit_nvme = [n for n in (nvme_health or []) if n.get("thermal_status") == "CRITICAL"]
     warm_nvme = [n for n in (nvme_health or []) if n.get("thermal_status") == "WARM"]
@@ -1034,7 +1219,12 @@ def classify_verdict(
         )
 
     is_issue = (
-        productivity in ("THRASHING_LOW_EFFICIENCY", "WEDGED_OR_STALLED", "SUSPECT_SPIN_LOOP")
+        productivity in (
+            "THRASHING_LOW_EFFICIENCY",
+            "WEDGED_OR_STALLED",
+            "SUSPECT_SPIN_LOOP",
+            "SUSPECTED_SPIN_OR_RUNAWAY",
+        )
         or bool(crit_nvme)
     )
     if not recommendations:
@@ -1967,6 +2157,7 @@ def investigate(interval: float = 2.0, top_n: int = 10, no_statvfs: bool = False
     all_mount_points = sorted({m["mount"] for mlist in mount_map.values() for m in mlist})
 
     swap_delta = (max(0, swap1[0] - swap0[0]), max(0, swap1[1] - swap0[1]))
+    child_cpu_map, fork_families = compute_fork_storm_families(procs0, procs1, dt_sec, load["cpus"], uptime)
     pids0, pids1 = set(procs0.keys()), set(procs1.keys())
     turnover = {
         "started": len(pids1 - pids0),
@@ -2002,6 +2193,7 @@ def investigate(interval: float = 2.0, top_n: int = 10, no_statvfs: bool = False
             continue
         dticks = max(0, p1.cpu_ticks - p0.cpu_ticks)
         pct = round(100.0 * (dticks / CLK_TCK) / dt_sec, 1)
+        child_pct, _ = child_cpu_map.get(pid, (0.0, 0.0))
 
         r_mbs = w_mbs = wchar_mbs = 0.0
         if p1.read_bytes is not None and p0.read_bytes is not None:
@@ -2012,13 +2204,14 @@ def investigate(interval: float = 2.0, top_n: int = 10, no_statvfs: bool = False
             wchar_mbs = round(max(0, p1.wchar - p0.wchar) / (1e6 * dt_sec), 2)
 
         el_sec = max(0.0, uptime - p1.starttime / CLK_TCK)
-        if pct >= 0.5 or (r_mbs + w_mbs) >= 0.05 or wchar_mbs >= 1.0:
+        if pct >= 0.5 or child_pct >= 5.0 or (r_mbs + w_mbs) >= 0.05 or wchar_mbs >= 1.0:
             proc_metrics.append(
                 {
                     "pid": pid,
                     "comm": p1.comm,
                     "state": p1.state,
                     "cpu_pct": pct,
+                    "child_cpu_pct": child_pct,
                     "rss_mib": p1.rss_mib,
                     "r_mbs": r_mbs,
                     "w_mbs": w_mbs,
@@ -2031,7 +2224,11 @@ def investigate(interval: float = 2.0, top_n: int = 10, no_statvfs: bool = False
                 }
             )
 
-    top_cpu = sorted(proc_metrics, key=lambda x: (x["cpu_pct"], x["io_total_mbs"]), reverse=True)[:top_n]
+    top_cpu = sorted(
+        proc_metrics,
+        key=lambda x: (x["cpu_pct"], x["io_total_mbs"], x["child_cpu_pct"]),
+        reverse=True,
+    )[:top_n]
     top_io = sorted(
         [m for m in proc_metrics if m["io_total_mbs"] > 0 or m["wchar_mbs"] >= 1.0],
         key=lambda x: (x["io_total_mbs"], x["wchar_mbs"]),
@@ -2076,6 +2273,7 @@ def investigate(interval: float = 2.0, top_n: int = 10, no_statvfs: bool = False
         top_io=top_io,
         d_state_top=d_state_top,
         nvme_health=nvme_health,
+        top_child_cpu=fork_families,
     )
 
     return {
@@ -2094,6 +2292,7 @@ def investigate(interval: float = 2.0, top_n: int = 10, no_statvfs: bool = False
         "d_state_wchans": dict(d_wchan_counts.most_common(10)),
         "d_state_top": d_state_top,
         "top_cpu": top_cpu,
+        "top_child_cpu": fork_families[:top_n],
         "top_io": top_io,
         "overlapping_workloads": overlaps[:top_n],
     }
@@ -2590,6 +2789,20 @@ def render_text(rep: dict[str, Any], markdown: bool = False) -> str:
             lines.append(
                 f"{p['pid']:>8} {p['cpu_pct']:>6.1f} {p['rss_mib']:>7.1f} {p['w_mbs']:>7.2f} "
                 f"{p['r_mbs']:>7.2f} {p['elapsed']:>10} {p['comm']:<16} {cg:<22} {p['cmdline'][:72]}"
+            )
+        lines.append("")
+
+    if rep.get("top_child_cpu"):
+        lines.append(h("Short-Lived Child / Fork-Storm CPU (reaped cutime+cstime)"))
+        lines.append(
+            f"{'COUNT':>5} {'ORPH':>5} {'CHILD%':>7} {'SYS%':>7} {'OLDEST':>10} {'SAMPLE_PID':>10} FAMILY"
+        )
+        for f in rep["top_child_cpu"]:
+            pids = f.get("pids") or []
+            sample_pid = str(pids[0]) if pids else "-"
+            lines.append(
+                f"{f['count']:>5} {f['orphan_count']:>5} {f['child_cpu_pct']:>7.1f} "
+                f"{f['child_sys_pct']:>7.1f} {f['oldest_elapsed']:>10} {sample_pid:>10} {f['family']}"
             )
         lines.append("")
 

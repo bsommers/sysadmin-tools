@@ -42,3 +42,22 @@
 - `wchar` in `/proc/<pid>/io` includes pipes, sockets, PTYs, and Wayland IPC (e.g., `bilterm --gui --tron` showed `400–640 MB/s` `wchar` with `0.00 MB/s` `write_bytes`). Keep `write_bytes` (actual storage writeback) distinct from `wchar` so terminal/IPC chatter isn't misdiagnosed as disk saturation.
 - `nvme0n1` vs `nvme0n1p1`: filtering whole physical disks requires checking `"p" not in name.split("n", 2)[-1]` for NVMe and `not name[-1].isdigit()` for `sd*`/`vd*`.
 - Live check during v0.2.0 caught two classifier edge cases on `nvme2n1`: (1) single-process `THRASHING_LOW_EFFICIENCY` (`Dirty=13.98 GiB`, `w_await=1862ms`) with no overlapping scripts previously fell through to `"No immediate intervention needed."`; (2) `util=82.4%` with `aqu_sz=202.71` and `w_await=1388.5ms` (`Dirty=1.65 GiB`) previously missed the `util >= 90%` thrashing check and reported `PRODUCTIVE_IO`. Both are now fixed and locked with unit tests.
+
+---
+
+## 2026-12-04 — Leaked `bt-quit-*` Fork/Exec Storm (~9.2 Cores Hidden in `cutime`/`cstime`)
+
+### Live Incident Summary
+- **Observed symptom:** Fans audible (`asusec/fan1=1,504 RPM`, `amdgpu/fan1=1,069 RPM`), `k10temp=71.5–81.4°C`, load `20.18–23.71` on 32 cores, kernel CPU `21.2–28.2% sy`, yet `sys-cpu-triage` and `sys-investigate` top per-PID CPU rows summed to `<3` cores (`PRODUCTIVE_COMPUTE` / `NORMAL_OR_IDLE`) while `sys-systemd-watch` showed `session-6.scope` burning **`723.5%` CPU (`532.6%` sys)** and `145` new PIDs in `1.5s`.
+- **Actual root cause:** **147 leaked `sh` processes** (`146` orphaned with `ppid=1`, oldest `123.7h`) running:
+  `sh -c trap "touch /tmp/bt-quit-{ctl,ok}-.../signaled" HUP TERM INT; while :; do sleep 0.05; done`
+  - Aggregate CPU over `1.66s`: **`919.0%` (`9.19` cores)** = `34.4%` self + `150.3%` reaped `cutime` + `734.4%` reaped `cstime`, ~`2,940` `sleep 0.05` fork/execs per second.
+  - Standard per-PID `utime + stime` delta views missed it because each `sh` spent `<0.3%` in self and each `sleep 0.05` exited in ~50ms between snapshots, rolling its ticks into the parent's `cutime + cstime` upon `wait()`.
+- **Resolution:** `SIGKILL` (`146` killed, `0` remaining) immediately dropped host `sy` CPU from `21.9–28.2%` to `5.0%` (`id` rose to `74.6%`).
+
+### Anti-False-Positive `cutime`/`cstime` Design
+- Both `sys-cpu-triage` and `sys-investigate` now parse `utime, stime, cutime, cstime` via `parse_proc_stat_full()` (keeping `parse_proc_stat()` 6-tuple intact for backwards compatibility) and apply three safeguards before attributing `cutime + cstime` deltas:
+  1. **Exited-child baseline subtraction:** For every `procs0` child that exited before `procs1`, subtract its pre-window `(p0.utime + p0.cutime, p0.stime + p0.cstime)` from `p0.ppid`'s `cutime`/`cstime` delta so a long-lived child exiting in `[t0, t1]` never causes a false CPU spike.
+  2. **PID 1 / `systemd` / `init` exclusion:** Never attribute `cutime`/`cstime` deltas to PID 1 or `systemd`/`init` processes (which reap reparented orphans from everywhere).
+  3. **Core-budget clamp:** Cap adjusted per-process `(adj_d_cu + adj_d_cs)` proportionally at `cpus * CLK_TCK * dt_sec`.
+- `sys-cpu-triage` also collapses randomized inline `-c`/`-e` IDs/hex tokens in `normalize_workload_key()`, applies `--min-cpu` at the **group** level rather than individual `<0.5%` shells, and emits `sys-systemd-watch` guidance if large `unaccounted_cpu_pct` remains.

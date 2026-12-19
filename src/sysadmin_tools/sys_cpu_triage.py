@@ -95,6 +95,8 @@ SKIP_PATH_DIRS = frozenset({".venv", "venv", "node_modules", ".bin", "bin", "dis
 XARGS_P_RE = re.compile(r"(?:^|\s)-P\s*(\d+)")
 PARALLEL_J_RE = re.compile(r"(?:^|\s)(?:-j|--jobs)\s*(\d+)")
 TASK_FILE_RE = re.compile(r"(?:cat\s+|<\s*)([^\s|;&\"']+)")
+INLINE_ID_RE = re.compile(r"(?<=[-_/\s=])\d{4,}(?=[-_./\s\"';:]|$)")
+INLINE_HEX_RE = re.compile(r"\b[0-9a-f]{12,}\b")
 
 
 def read_text(path: str | Path) -> str | None:
@@ -525,8 +527,8 @@ def is_safe_local_path(path: str, mount_fstypes: dict[str, str]) -> bool:
     return is_safe_statvfs_fstype(fstype)
 
 
-def parse_proc_stat(stat_txt: str) -> tuple[str, str, int, int, int, int] | None:
-    """Return (comm, state, ppid, utime, stime, starttime) from /proc/<pid>/stat."""
+def parse_proc_stat_full(stat_txt: str) -> tuple[str, str, int, int, int, int, int, int] | None:
+    """Return (comm, state, ppid, utime, stime, cutime, cstime, starttime) from /proc/<pid>/stat."""
     lp = stat_txt.find("(")
     rp = stat_txt.rfind(")")
     if lp == -1 or rp == -1 or rp <= lp:
@@ -540,10 +542,21 @@ def parse_proc_stat(stat_txt: str) -> tuple[str, str, int, int, int, int] | None
         ppid = int(fields[1])
         utime = int(fields[11])
         stime = int(fields[12])
+        cutime = int(fields[13])
+        cstime = int(fields[14])
         starttime = int(fields[19])
-        return comm, state, ppid, utime, stime, starttime
+        return comm, state, ppid, utime, stime, cutime, cstime, starttime
     except ValueError:
         return None
+
+
+def parse_proc_stat(stat_txt: str) -> tuple[str, str, int, int, int, int] | None:
+    """Return (comm, state, ppid, utime, stime, starttime) from /proc/<pid>/stat."""
+    parsed = parse_proc_stat_full(stat_txt)
+    if parsed is None:
+        return None
+    comm, state, ppid, utime, stime, _cutime, _cstime, starttime = parsed
+    return comm, state, ppid, utime, stime, starttime
 
 
 def _is_interpreter_name(name: str) -> bool:
@@ -594,6 +607,8 @@ def normalize_workload_key(argv: list[str], comm: str) -> str:
                 return f"{interp} -m {argv[i + 1]}"
             if tok in ("-c", "-e") and i + 1 < len(argv):
                 snippet = " ".join(argv[i + 1].split())
+                snippet = INLINE_ID_RE.sub("<id>", snippet)
+                snippet = INLINE_HEX_RE.sub("<hex>", snippet)
                 if len(snippet) > 40:
                     snippet = snippet[:37] + "..."
                 return f"{interp} {tok} {snippet}"
@@ -605,6 +620,18 @@ def normalize_workload_key(argv: list[str], comm: str) -> str:
                 continue
             return short_script_label(tok)
         return interp
+    if " " in argv[0] and len(argv[0]) > 48:
+        toks = argv[0].split()
+        type_flag = next((t for t in toks if t.startswith("--type=")), None)
+        if type_flag:
+            exe_base = os.path.basename(toks[0]) or comm
+            return f"{exe_base} ({type_flag})"
+    if " " in prog_base and len(prog_base) > 48:
+        toks = prog_base.split()
+        type_flag = next((t for t in toks if t.startswith("--type=")), None)
+        if type_flag:
+            return f"{toks[0]} ({type_flag})"
+        return prog_base[:45] + "..."
     return prog_base
 
 
@@ -630,6 +657,8 @@ class ProcSnap:
     r_threads: int
     total_threads: int
     fd_sizes: dict[str, int]
+    cutime: int = 0
+    cstime: int = 0
 
 
 def _read_fd_output_sizes(
@@ -679,10 +708,10 @@ def snapshot_procs(
         st_txt = read_text(f"{pdir}/stat")
         if not st_txt:
             continue
-        parsed = parse_proc_stat(st_txt)
+        parsed = parse_proc_stat_full(st_txt)
         if not parsed:
             continue
-        comm, state, ppid, utime, stime, starttime = parsed
+        comm, state, ppid, utime, stime, cutime, cstime, starttime = parsed
 
         raw_cmd = read_bytes(f"{pdir}/cmdline")
         if raw_cmd:
@@ -764,6 +793,8 @@ def snapshot_procs(
             r_threads=r_threads,
             total_threads=total_threads or 1,
             fd_sizes=fd_sizes,
+            cutime=cutime,
+            cstime=cstime,
         )
     return snaps
 
@@ -1024,6 +1055,30 @@ def classify_workload_group(
             f"{d_threads} D-state threads (dirty={dirty_gib:.2f} GiB, disk_util={max_disk_util:.1f}%)",
         )
 
+    # 2b. SUSPICIOUS fork/exec storm: short-lived child CPU with high sys ratio and no output
+    child_cpu_total = float(group.get("child_cpu_pct_total", 0.0))
+    orphan_count = int(group.get("orphan_count", 0))
+    if (
+        child_cpu_total >= 25.0
+        and child_cpu_total >= 0.6 * group["cpu_pct_total"]
+        and sys_ratio >= 0.60
+        and io_mbs < 0.5
+        and grew == 0
+        and rec60 == 0
+        and reg_logs == 0
+        and not (ev["has_tty"] and desc_total > 0)
+        and (oldest_sec >= 300 or orphan_count >= max(1, count // 2))
+    ):
+        return (
+            "SUSPICIOUS",
+            True,
+            (
+                f"fork/exec storm: {child_cpu_total:.0f}% CPU in short-lived children "
+                f"({int(sys_ratio * 100)}% sys, {orphan_count}/{count} orphaned, "
+                f"up {group['oldest_elapsed']}, 0 log/disk output)"
+            ),
+        )
+
     # Build concise positive evidence string for YES/LIKELY
     ev_parts: list[str] = []
     if ev.get("xargs_task_total") and ev.get("log_dir_files"):
@@ -1113,6 +1168,7 @@ def classify_overall_verdict(
     r_threads: int,
     d_threads: int,
     groups: list[dict[str, Any]],
+    unaccounted_cpu_pct: float = 0.0,
 ) -> dict[str, Any]:
     busy_cpu = cpu_pct.get("us", 0.0) + cpu_pct.get("sy", 0.0) + cpu_pct.get("ni", 0.0)
     wa = cpu_pct.get("wa", 0.0)
@@ -1193,6 +1249,13 @@ def classify_overall_verdict(
         pids = ", ".join(str(p) for p in g["pids"][:4])
         next_steps.append(
             f"{g['productivity']} workload `{g['workload']}` (PID {pids}): {g['evidence']} — throttle concurrency or inspect storage."
+        )
+
+    host_busy = round(busy_cpu * cpus, 1)
+    if unaccounted_cpu_pct >= 200.0 and host_busy >= 200.0 and unaccounted_cpu_pct >= 0.5 * host_busy:
+        next_steps.append(
+            f"Unaccounted CPU (~{unaccounted_cpu_pct / 100.0:.1f} cores outside top survivor processes): "
+            f"run `sys-systemd-watch` to inspect cgroup cpu.stat for short-lived process churn."
         )
 
     if not next_steps:
@@ -1293,6 +1356,19 @@ def triage_cpu(
         "total_procs": len(procs1),
     }
 
+    # Accumulate pre-window ticks of children that existed at t0 and exited before t1
+    # so reaping a long-lived child cannot appear as in-window child CPU.
+    exited_u: dict[int, int] = defaultdict(int)
+    exited_s: dict[int, int] = defaultdict(int)
+    for pid0, p0 in procs0.items():
+        p1_chk = procs1.get(pid0)
+        if not p1_chk or p1_chk.starttime != p0.starttime:
+            exited_u[p0.ppid] += p0.utime + p0.cutime
+            exited_s[p0.ppid] += p0.stime + p0.cstime
+
+    max_ticks = int(load["cpus"] * CLK_TCK * dt_sec)
+    pid_floor = min(0.5, min_cpu)
+
     # Build active per-PID rows and group them
     buckets: dict[tuple[str, str], dict[str, Any]] = {}
     for pid, p1 in procs1.items():
@@ -1301,7 +1377,26 @@ def triage_cpu(
             continue
         dticks = max(0, p1.cpu_ticks - p0.cpu_ticks)
         dstime = max(0, p1.stime - p0.stime)
-        pct = round(100.0 * (dticks / CLK_TCK) / dt_sec, 1)
+        if pid == 1 or p1.comm in ("systemd", "init"):
+            adj_d_cu = 0
+            adj_d_cs = 0
+        else:
+            adj_d_cu = max(0, (p1.cutime - p0.cutime) - exited_u[pid])
+            adj_d_cs = max(0, (p1.cstime - p0.cstime) - exited_s[pid])
+            tot_adj = adj_d_cu + adj_d_cs
+            if tot_adj > max_ticks:
+                if max_ticks <= 0:
+                    adj_d_cu = adj_d_cs = 0
+                else:
+                    adj_d_cu = int(adj_d_cu * max_ticks / tot_adj)
+                    adj_d_cs = max_ticks - adj_d_cu
+
+        self_cpu_pct = round(100.0 * (dticks / CLK_TCK) / dt_sec, 1)
+        child_cpu_pct = round(100.0 * ((adj_d_cu + adj_d_cs) / CLK_TCK) / dt_sec, 1)
+        effective_cpu_pct = round(self_cpu_pct + child_cpu_pct, 1)
+        effective_dticks = dticks + adj_d_cu + adj_d_cs
+        effective_dstime = dstime + adj_d_cs
+        is_orphan = p1.ppid == 1
 
         r_mbs = w_mbs = wchar_mbs = 0.0
         if p1.read_bytes is not None and p0.read_bytes is not None:
@@ -1313,7 +1408,7 @@ def triage_cpu(
 
         d_cnt = sum(p1.d_threads.values())
         io_tot = round(r_mbs + w_mbs, 2)
-        if pct < min_cpu and io_tot < 0.2 and d_cnt == 0:
+        if effective_cpu_pct < pid_floor and io_tot < 0.2 and d_cnt == 0:
             continue
 
         launcher = detect_launcher(pid, procs1)
@@ -1330,9 +1425,12 @@ def triage_cpu(
             {
                 "pid": pid,
                 "comm": p1.comm,
-                "cpu_pct": pct,
-                "dticks": dticks,
-                "dstime": dstime,
+                "cpu_pct": effective_cpu_pct,
+                "self_cpu_pct": self_cpu_pct,
+                "child_cpu_pct": child_cpu_pct,
+                "dticks": effective_dticks,
+                "dstime": effective_dstime,
+                "is_orphan": is_orphan,
                 "rss_mib": p1.rss_mib,
                 "rss_delta_mib": round(p1.rss_mib - p0.rss_mib, 1),
                 "oom_score": p1.oom_score or 0,
@@ -1358,6 +1456,12 @@ def triage_cpu(
     workloads: list[dict[str, Any]] = []
     for (_, _), b in buckets.items():
         members = sorted(b["members"], key=lambda m: m["cpu_pct"], reverse=True)
+        cpu_total = round(sum(m["cpu_pct"] for m in members), 1)
+        io_total_mbs = round(sum(m["io_total_mbs"] for m in members), 2)
+        d_threads_total_grp = sum(m["d_threads"] for m in members)
+        if not (cpu_total >= min_cpu or io_total_mbs >= 0.2 or d_threads_total_grp > 0):
+            continue
+
         wkey = b["workload_key"]
         launcher = b["launcher"]
         label = f"{wkey} ({launcher['batch_label']})" if launcher.get("batch_label") else wkey
@@ -1386,7 +1490,9 @@ def triage_cpu(
 
         oldest = max(members, key=lambda m: m["elapsed_sec"])
         rss_delta_member = max(members, key=lambda m: abs(m["rss_delta_mib"]))
-        cpu_total = round(sum(m["cpu_pct"] for m in members), 1)
+        self_cpu_total = round(sum(m["self_cpu_pct"] for m in members), 1)
+        child_cpu_total = round(sum(m["child_cpu_pct"] for m in members), 1)
+        orphan_count = sum(1 for m in members if m["is_orphan"])
         rss_total = round(sum(m["rss_mib"] for m in members), 1)
 
         grp: dict[str, Any] = {
@@ -1396,6 +1502,9 @@ def triage_cpu(
             "count": len(members),
             "pids": [m["pid"] for m in members[:12]],
             "cpu_pct_total": cpu_total,
+            "self_cpu_pct_total": self_cpu_total,
+            "child_cpu_pct_total": child_cpu_total,
+            "orphan_count": orphan_count,
             "cores_equiv": round(cpu_total / 100.0, 2),
             "cpu_pct_max": max(m["cpu_pct"] for m in members),
             "sys_ratio": sys_ratio,
@@ -1406,9 +1515,9 @@ def triage_cpu(
             "oom_score_max": max(m["oom_score"] for m in members),
             "r_mbs": round(sum(m["r_mbs"] for m in members), 2),
             "w_mbs": round(sum(m["w_mbs"] for m in members), 2),
-            "io_total_mbs": round(sum(m["io_total_mbs"] for m in members), 2),
+            "io_total_mbs": io_total_mbs,
             "wchar_mbs": round(sum(m["wchar_mbs"] for m in members), 2),
-            "d_threads_total": sum(m["d_threads"] for m in members),
+            "d_threads_total": d_threads_total_grp,
             "d_wchans": dict(d_wchans),
             "r_threads_total": sum(m["r_threads"] for m in members),
             "descendant_count_total": sum(m["descendant_count"] for m in members),
@@ -1426,6 +1535,11 @@ def triage_cpu(
         grp["evidence_detail"] = evidence
         workloads.append(grp)
 
+    accounted_cpu_pct = sum(g["cpu_pct_total"] for g in workloads)
+    reaped_child_cpu_pct = round(sum(g["child_cpu_pct_total"] for g in workloads), 1)
+    host_busy_cpu_pct = round((cpu_pct["us"] + cpu_pct["sy"] + cpu_pct["ni"]) * load["cpus"], 1)
+    unaccounted_cpu_pct = round(max(0.0, host_busy_cpu_pct - accounted_cpu_pct), 1)
+
     workloads.sort(key=lambda g: (g["cpu_pct_total"], g["io_total_mbs"], g["count"]), reverse=True)
     workloads = workloads[:top_n]
 
@@ -1438,6 +1552,7 @@ def triage_cpu(
         r_threads=r_threads_total,
         d_threads=d_threads_total,
         groups=workloads,
+        unaccounted_cpu_pct=unaccounted_cpu_pct,
     )
 
     return {
@@ -1454,6 +1569,8 @@ def triage_cpu(
         "gpus": gpus,
         "cpu_temps": cpu_temps,
         "nvme_max_temp_c": nvme_max_temp,
+        "reaped_child_cpu_pct": reaped_child_cpu_pct,
+        "unaccounted_cpu_pct": unaccounted_cpu_pct,
         "workloads": workloads,
     }
 

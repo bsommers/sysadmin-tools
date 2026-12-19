@@ -37,9 +37,13 @@ class TestCpuTriageSmoke(unittest.TestCase):
             "disks",
             "gpus",
             "cpu_temps",
+            "reaped_child_cpu_pct",
+            "unaccounted_cpu_pct",
             "workloads",
         ):
             self.assertIn(key, data)
+        self.assertGreaterEqual(data["reaped_child_cpu_pct"], 0.0)
+        self.assertGreaterEqual(data["unaccounted_cpu_pct"], 0.0)
         self.assertIn(
             data["verdict"]["bottleneck"],
             {"IO_WAIT_SATURATION", "MEMORY_PRESSURE", "CPU_COMPUTE_BOUND", "HEALTHY_IDLE"},
@@ -57,6 +61,9 @@ class TestCpuTriageSmoke(unittest.TestCase):
         )
         for w in data["workloads"]:
             self.assertIn(w["productivity"], {"YES", "LIKELY", "SUSPICIOUS", "THRASHING", "STALLED"})
+            self.assertIn("self_cpu_pct_total", w)
+            self.assertIn("child_cpu_pct_total", w)
+            self.assertIn("orphan_count", w)
 
     def test_live_markdown_output(self) -> None:
         r = subprocess.run(

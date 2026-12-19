@@ -49,6 +49,123 @@ class TestParsersAndHelpers(unittest.TestCase):
         self.assertEqual(stime, 50)
         self.assertEqual(starttime, 9999)
 
+    def test_parse_proc_stat_full_extracts_cutime_cstime_and_proc_snap_defaults(self) -> None:
+        fields = ["S", "500"] + ["0"] * 9 + ["120", "45", "3400", "8900"] + ["0"] * 4 + ["7777"]
+        line = f"4242 (sh (loop)) {' '.join(fields)}"
+        full = si.parse_proc_stat_full(line)
+        self.assertEqual(full, ("sh (loop)", "S", 500, 120, 45, 3400, 8900, 7777))
+        self.assertEqual(si.parse_proc_stat(line), ("sh (loop)", "S", 500, 120, 45, 7777))
+        self.assertIsNone(si.parse_proc_stat_full("123 (broken"))
+
+        legacy_snap = si.ProcSnap(
+            pid=10,
+            ppid=1,
+            comm="sh",
+            state="S",
+            cpu_ticks=5,
+            starttime=100,
+            cmdline="sh",
+            read_bytes=None,
+            write_bytes=None,
+            rchar=None,
+            wchar=None,
+            rss_mib=1.0,
+            d_threads={},
+            r_threads=0,
+        )
+        self.assertEqual((legacy_snap.utime, legacy_snap.stime, legacy_snap.cutime, legacy_snap.cstime), (0, 0, 0, 0))
+
+    @staticmethod
+    def _make_snap(
+        pid: int,
+        ppid: int,
+        comm: str,
+        cmdline: str,
+        starttime: int = 1000,
+        utime: int = 0,
+        stime: int = 0,
+        cutime: int = 0,
+        cstime: int = 0,
+    ) -> si.ProcSnap:
+        return si.ProcSnap(
+            pid=pid,
+            ppid=ppid,
+            comm=comm,
+            state="S",
+            cpu_ticks=utime + stime,
+            starttime=starttime,
+            cmdline=cmdline,
+            read_bytes=None,
+            write_bytes=None,
+            rchar=None,
+            wchar=None,
+            rss_mib=4.0,
+            d_threads={},
+            r_threads=0,
+            utime=utime,
+            stime=stime,
+            cutime=cutime,
+            cstime=cstime,
+        )
+
+    def test_compute_fork_storm_families_aggregates_leaked_loops_and_ignores_systemd(self) -> None:
+        with mock.patch.object(si, "CLK_TCK", 100):
+            procs0 = {
+                1: self._make_snap(1, 0, "systemd", "/sbin/init", starttime=1, cutime=100, cstime=50),
+                2000: self._make_snap(2000, 1, "systemd", "/lib/systemd/systemd --user", starttime=10, cutime=50, cstime=25),
+                3001: self._make_snap(3001, 1, "sh", "/bin/sh -c while ! tmux -L bt-quit-10421 has-session; do :; done", starttime=500, utime=2, stime=3, cutime=100, cstime=200),
+                3002: self._make_snap(3002, 2000, "sh", "sh -c while ! tmux -L bt-quit-98765 has-session; do :; done", starttime=600, utime=1, stime=1, cutime=10, cstime=20),
+                3003: self._make_snap(3003, 500, "sh", "/bin/sh -c while ! tmux -L bt-quit-a1b2c3d4 has-session; do :; done", starttime=700, utime=1, stime=1, cutime=0, cstime=0),
+            }
+            procs1 = {
+                1: self._make_snap(1, 0, "systemd", "/sbin/init", starttime=1, cutime=50100, cstime=50050),
+                2000: self._make_snap(2000, 1, "systemd", "/lib/systemd/systemd --user", starttime=10, cutime=20050, cstime=20025),
+                3001: self._make_snap(3001, 1, "sh", "/bin/sh -c while ! tmux -L bt-quit-10421 has-session; do :; done", starttime=500, utime=4, stime=9, cutime=140, cstime=360),
+                3002: self._make_snap(3002, 2000, "sh", "sh -c while ! tmux -L bt-quit-98765 has-session; do :; done", starttime=600, utime=2, stime=4, cutime=30, cstime=100),
+                3003: self._make_snap(3003, 500, "sh", "/bin/sh -c while ! tmux -L bt-quit-a1b2c3d4 has-session; do :; done", starttime=700, utime=2, stime=2, cutime=10, cstime=40),
+            }
+            cmap, families = si.compute_fork_storm_families(procs0, procs1, dt_sec=2.0, cpus=32, uptime=100.0)
+
+        self.assertEqual(cmap[1], (0.0, 0.0))
+        self.assertEqual(cmap[2000], (0.0, 0.0))
+        self.assertEqual(cmap[3001], (100.0, 80.0))
+        self.assertEqual(cmap[3002], (50.0, 40.0))
+        self.assertEqual(cmap[3003], (25.0, 20.0))
+        self.assertEqual(len(families), 1)
+        fam = families[0]
+        self.assertEqual(fam["count"], 3)
+        self.assertEqual(fam["orphan_count"], 2)
+        self.assertEqual(fam["child_cpu_pct"], 175.0)
+        self.assertEqual(fam["child_sys_pct"], 140.0)
+        self.assertEqual(fam["sys_ratio"], 0.8)
+        self.assertIn("bt-quit-<", fam["family"])
+        self.assertEqual(fam["pids"], [3001, 3002, 3003])
+
+    def test_compute_fork_storm_families_subtracts_exited_child_and_clamps(self) -> None:
+        with mock.patch.object(si, "CLK_TCK", 100):
+            # Case A: Long-lived child exits before procs1 without new in-window work -> 0.0% spike.
+            # Case B: Child exits with +20 user / +80 sys ticks inside window -> exact net 50.0% / 40.0%.
+            # Case C: Counter jump exceeding max_ticks (cpus=2, dt=1.0 -> 200 ticks) clamps proportionally.
+            procs0 = {
+                4000: self._make_snap(4000, 1, "bash", "bash run.sh", starttime=50, cutime=0, cstime=0),
+                4001: self._make_snap(4001, 4000, "rustc", "rustc crate", starttime=100, utime=50000, stime=10000, cutime=1000, cstime=500),
+                5000: self._make_snap(5000, 1, "sh", "sh -c loop", starttime=60, cutime=0, cstime=0),
+                5001: self._make_snap(5001, 5000, "sleep", "sleep 1", starttime=120, utime=10000, stime=2000),
+                6000: self._make_snap(6000, 1, "sh", "sh -c rapid", starttime=70, cutime=0, cstime=0),
+            }
+            procs1 = {
+                4000: self._make_snap(4000, 1, "bash", "bash run.sh", starttime=50, cutime=51000, cstime=10500),
+                5000: self._make_snap(5000, 1, "sh", "sh -c loop", starttime=60, cutime=10020, cstime=2080),
+                6000: self._make_snap(6000, 1, "sh", "sh -c rapid", starttime=70, cutime=100, cstime=300),
+            }
+            cmap, families = si.compute_fork_storm_families(procs0, procs1, dt_sec=1.0, cpus=2, uptime=50.0)
+
+        self.assertEqual(cmap[4000], (0.0, 0.0))
+        self.assertEqual(cmap[5000], (100.0, 80.0))
+        self.assertEqual(cmap[6000], (200.0, 150.0))
+        self.assertEqual([f["pids"][0] for f in families], [6000, 5000])
+        self.assertEqual(families[0]["sys_ratio"], 0.75)
+
     def test_is_safe_statvfs_fstype(self) -> None:
         for safe in ("ext4", "xfs", "btrfs", "vfat", "f2fs"):
             self.assertTrue(si.is_safe_statvfs_fstype(safe), msg=safe)
@@ -460,6 +577,97 @@ class TestClassifier(unittest.TestCase):
         self.assertTrue(any("nvme2" in r and "critical" in r.lower() for r in crit["reasons"]))
         self.assertTrue(any("nvme2" in r for r in crit["recommendations"]))
 
+    def test_fork_storm_verdict_and_investigate_integration(self) -> None:
+        base_kwargs = dict(
+            cpu={"us": 6.0, "sy": 14.0, "ni": 0.0, "id": 79.5, "wa": 0.5, "hi": 0.0, "si": 0.0, "st": 0.0},
+            load={"load1": 5.0, "load5": 4.0, "load15": 2.0, "cpus": 32},
+            psi={"cpu": {"some": {"avg10": 1.0}}, "io": {"some": {"avg10": 0.0}}, "memory": {"some": {"avg10": 0.0}}},
+            mem={"dirty_gib": 0.01, "mem_avail_gib": 100.0, "swap_used_pct": 0.0},
+            swap_delta=(0, 0),
+            disks=[],
+            d_state_total=0,
+            d_wchan_counts=Counter(),
+            top_cpu=[],
+            overlaps=[],
+            turnover={"started": 120, "exited": 120, "total_procs": 450},
+        )
+        storm_fam = {
+            "family": "sh -c while ! tmux -L bt-quit-<N> has-session; do :; done",
+            "count": 3,
+            "orphan_count": 2,
+            "child_cpu_pct": 180.0,
+            "child_sys_pct": 144.0,
+            "sys_ratio": 0.8,
+            "self_cpu_pct": 5.0,
+            "oldest_elapsed": "02h10m00s",
+            "pids": [3001, 3002, 3003],
+            "sample_cmd": "/bin/sh -c while ! tmux -L bt-quit-10421 has-session; do :; done",
+        }
+        v_storm = si.classify_verdict(**base_kwargs, top_child_cpu=[storm_fam])
+        self.assertEqual(v_storm["bottleneck"], "CPU_COMPUTE_BOUND")
+        self.assertEqual(v_storm["productivity"], "SUSPECTED_SPIN_OR_RUNAWAY")
+        self.assertTrue(v_storm["is_issue"])
+        self.assertTrue(any("Fork/exec storm detected:" in r for r in v_storm["reasons"]))
+        self.assertNotIn("No immediate intervention needed.", v_storm["recommendations"])
+        self.assertTrue(any("bt-quit-<N>" in r and "3001" in r for r in v_storm["recommendations"]))
+
+        # Aggregate threshold (>=150% across multiple smaller families with weighted sys_ratio >= 0.60)
+        f1 = {**storm_fam, "family": "sh -c loop-a", "child_cpu_pct": 80.0, "child_sys_pct": 60.0, "sys_ratio": 0.75, "pids": [4001]}
+        f2 = {**storm_fam, "family": "sh -c loop-b", "child_cpu_pct": 80.0, "child_sys_pct": 52.0, "sys_ratio": 0.65, "pids": [4002]}
+        v_agg = si.classify_verdict(**base_kwargs, top_child_cpu=[f1, f2])
+        self.assertEqual(v_agg["productivity"], "SUSPECTED_SPIN_OR_RUNAWAY")
+        self.assertTrue(v_agg["is_issue"])
+
+        # Legitimate user-space compiler children (low sys_ratio) do not trigger runaway storm
+        v_build = si.classify_verdict(
+            **base_kwargs,
+            top_child_cpu=[{**storm_fam, "family": "make -j16", "child_cpu_pct": 300.0, "child_sys_pct": 45.0, "sys_ratio": 0.15}],
+        )
+        self.assertEqual(v_build["productivity"], "HEALTHY_IDLE_OR_LIGHT")
+        self.assertFalse(v_build["is_issue"])
+
+        # IO-bound bottleneck is preserved while productivity flags fork storm
+        io_kwargs = dict(base_kwargs)
+        io_kwargs["cpu"] = {"us": 4.0, "sy": 10.0, "ni": 0.0, "id": 50.0, "wa": 36.0, "hi": 0.0, "si": 0.0, "st": 0.0}
+        v_io_storm = si.classify_verdict(**io_kwargs, top_child_cpu=[storm_fam])
+        self.assertEqual(v_io_storm["bottleneck"], "IO_WAIT_SATURATION")
+        self.assertEqual(v_io_storm["productivity"], "SUSPECTED_SPIN_OR_RUNAWAY")
+        self.assertTrue(v_io_storm["is_issue"])
+
+    def test_investigate_includes_top_child_cpu_and_proc_child_cpu_pct(self) -> None:
+        snap0 = {
+            7001: TestParsersAndHelpers._make_snap(7001, 1, "sh", "/bin/sh -c while bt-quit-12345; do :; done", starttime=100, utime=0, stime=0, cutime=0, cstime=0),
+        }
+        snap1 = {
+            7001: TestParsersAndHelpers._make_snap(7001, 1, "sh", "/bin/sh -c while bt-quit-12345; do :; done", starttime=100, utime=0, stime=0, cutime=30, cstime=120),
+        }
+        with mock.patch.object(si, "CLK_TCK", 100), mock.patch.object(
+            si, "snapshot_procs", side_effect=[snap0, snap1]
+        ), mock.patch.object(si, "read_cpu_times", side_effect=[[0] * 10, [10, 0, 40, 150, 0, 0, 0, 0, 0, 0]]), mock.patch.object(
+            si, "read_diskstats", return_value={}
+        ), mock.patch.object(si, "read_vmstat_swap", return_value=(0, 0)), mock.patch.object(
+            si, "read_loadavg", return_value={"load1": 2.0, "load5": 1.5, "load15": 1.0, "runnable_kernel": 2, "entities_total": 100, "cpus": 4}
+        ), mock.patch.object(si, "read_psi", return_value={}), mock.patch.object(
+            si, "read_meminfo", return_value={"mem_total_gib": 32.0, "mem_avail_gib": 24.0, "mem_free_gib": 16.0, "dirty_gib": 0.01, "dirty_mib": 10.0, "writeback_mib": 0.0, "swap_total_gib": 0.0, "swap_used_gib": 0.0, "swap_used_pct": 0.0}
+        ), mock.patch.object(si, "map_disks_to_mounts", return_value={}), mock.patch.object(
+            si, "read_gpu_busy", return_value=[]
+        ), mock.patch.object(si, "read_nvme_health", return_value=[]), mock.patch.object(
+            si, "read_thermal_zones", return_value=[]
+        ), mock.patch.object(si, "read_uptime_sec", return_value=100.0), mock.patch.object(
+            si, "read_proc_cgroup", return_value="systemd:user.slice"
+        ), mock.patch.object(si.time, "monotonic", side_effect=[10.0, 11.0]), mock.patch.object(
+            si.time, "sleep", return_value=None
+        ):
+            rep = si.investigate(interval=1.0, top_n=5, no_statvfs=True)
+
+        self.assertEqual(rep["verdict"]["productivity"], "SUSPECTED_SPIN_OR_RUNAWAY")
+        self.assertTrue(rep["verdict"]["is_issue"])
+        self.assertEqual(len(rep["top_child_cpu"]), 1)
+        self.assertEqual(rep["top_child_cpu"][0]["child_cpu_pct"], 150.0)
+        self.assertEqual(len(rep["top_cpu"]), 1)
+        self.assertEqual(rep["top_cpu"][0]["cpu_pct"], 0.0)
+        self.assertEqual(rep["top_cpu"][0]["child_cpu_pct"], 150.0)
+
 
 class TestPidClassifierAndRender(unittest.TestCase):
     def _base_target(self, **overrides: object) -> dict:
@@ -596,6 +804,68 @@ class TestPidClassifierAndRender(unittest.TestCase):
         md = si.render_pid_text(rep, markdown=True)
         self.assertIn("# PID Investigation: 1234 (worker)", md)
         self.assertIn("## Recommendations", md)
+
+    def test_render_text_renders_fork_storm_section_text_and_markdown(self) -> None:
+        rep = {
+            "timestamp": "2026-12-04T08:00:00+00:00",
+            "sample_sec": 2.0,
+            "verdict": {
+                "bottleneck": "CPU_COMPUTE_BOUND",
+                "productivity": "SUSPECTED_SPIN_OR_RUNAWAY",
+                "is_issue": True,
+                "reasons": ["Fork/exec storm detected: sh -c bt-quit-<N> x3 (175.0% child CPU, sys_ratio=0.80)."],
+                "recommendations": ["Inspect and terminate runaway fork/exec loop 'sh -c bt-quit-<N>' (PIDs: 3001,3002,3003)."],
+            },
+            "cpu_pct": {"us": 4.0, "sy": 12.0, "wa": 0.1, "id": 83.9, "ni": 0.0, "hi": 0.0, "si": 0.0, "st": 0.0},
+            "load": {"load1": 4.5, "load5": 4.0, "load15": 3.0, "cpus": 32, "r_threads": 3, "d_threads": 0},
+            "turnover": {"started": 100, "exited": 100, "total_procs": 400},
+            "psi": {},
+            "memory": {
+                "mem_avail_gib": 90.0,
+                "mem_total_gib": 128.0,
+                "dirty_gib": 0.01,
+                "dirty_mib": 10.0,
+                "writeback_mib": 0.0,
+                "swap_used_gib": 0.0,
+                "swap_total_gib": 0.0,
+                "swap_used_pct": 0.0,
+                "swap_in_pages": 0,
+                "swap_out_pages": 0,
+            },
+            "gpus": [],
+            "disks": [],
+            "nvme_health": [],
+            "thermal_zones": [],
+            "d_state_wchans": {},
+            "d_state_top": [],
+            "top_cpu": [],
+            "top_child_cpu": [
+                {
+                    "family": "sh -c while ! tmux -L bt-quit-<N> has-session; do :; done",
+                    "count": 3,
+                    "orphan_count": 2,
+                    "child_cpu_pct": 175.0,
+                    "child_sys_pct": 140.0,
+                    "sys_ratio": 0.8,
+                    "self_cpu_pct": 2.0,
+                    "oldest_elapsed": "01h05m00s",
+                    "pids": [3001, 3002, 3003],
+                    "sample_cmd": "/bin/sh -c while ! tmux -L bt-quit-10421 has-session; do :; done",
+                }
+            ],
+            "top_io": [],
+            "overlapping_workloads": [],
+        }
+        txt = si.render_text(rep, markdown=False)
+        self.assertIn("=== Short-Lived Child / Fork-Storm CPU (reaped cutime+cstime) ===", txt)
+        for token in ("COUNT", "ORPH", "CHILD%", "SYS%", "OLDEST", "SAMPLE_PID", "FAMILY", "175.0", "140.0", "01h05m00s", "3001", "bt-quit-<N>"):
+            self.assertIn(token, txt)
+        md = si.render_text(rep, markdown=True)
+        self.assertIn("## Short-Lived Child / Fork-Storm CPU (reaped cutime+cstime)", md)
+        self.assertIn("bt-quit-<N>", md)
+
+        rep_empty = {**rep, "top_child_cpu": []}
+        self.assertNotIn("Short-Lived Child / Fork-Storm CPU", si.render_text(rep_empty, markdown=False))
 
 
 class TestProgressComparison(unittest.TestCase):
