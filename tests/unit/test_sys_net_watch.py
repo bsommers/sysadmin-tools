@@ -599,6 +599,14 @@ class TestSyntheticProcAndCLI(unittest.TestCase):
             self.assertEqual(rc_err, 1)
             self.assertEqual(err_stderr.getvalue().strip(), "error: disk full")
 
+            rot = Path(td) / "net.jsonl"
+            for i in range(3):
+                snw.append_jsonl_log(rot, {"i": i, "pad": "x" * 40}, max_bytes=70, keep=2)
+            self.assertTrue((Path(td) / "net.1.jsonl").is_file())
+            self.assertTrue((Path(td) / "net.2.jsonl").is_file())
+            self.assertEqual(snw.main(["--log-max-mib", "1"]), 1)
+            self.assertEqual(snw.main(["--log-keep", "-1"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

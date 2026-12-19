@@ -1300,13 +1300,40 @@ def compare_windows(rep1: dict[str, Any], rep2: dict[str, Any]) -> dict[str, Any
     }
 
 
-def append_jsonl_log(path: str | Path, rep: dict[str, Any]) -> None:
-    """Append one deterministic compact JSON line to PATH, creating parent directories if needed."""
+def _rotated_log_path(target: Path, index: int) -> Path:
+    if target.suffix:
+        return target.with_name(f"{target.stem}.{index}{target.suffix}")
+    return target.with_name(f"{target.name}.{index}")
+
+
+def append_jsonl_log(
+    path: str | Path,
+    rep: dict[str, Any],
+    max_bytes: int = 0,
+    keep: int = 5,
+) -> None:
+    """Append one deterministic compact JSON line to PATH, rotating when max_bytes > 0 is exceeded."""
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    line = json.dumps(rep, sort_keys=True, separators=(",", ":")) + "\n"
-    with open(p, "a", encoding="utf-8") as f:
-        f.write(line)
+    encoded = (json.dumps(rep, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+    if max_bytes > 0 and p.exists():
+        try:
+            cur_size = p.stat().st_size
+        except FileNotFoundError:
+            cur_size = 0
+        if cur_size > 0 and cur_size + len(encoded) > max_bytes:
+            keep_n = max(0, keep)
+            if keep_n == 0:
+                p.unlink(missing_ok=True)
+            else:
+                _rotated_log_path(p, keep_n).unlink(missing_ok=True)
+                for idx in range(keep_n - 1, 0, -1):
+                    src = _rotated_log_path(p, idx)
+                    if src.exists():
+                        os.replace(src, _rotated_log_path(p, idx + 1))
+                os.replace(p, _rotated_log_path(p, 1))
+    with open(p, "ab") as f:
+        f.write(encoded)
 
 
 _SNAPSHOT_MARKER_KEYS = frozenset({"verdict", "cpu_pct", "memory", "load", "disks", "timestamp"})
@@ -1324,6 +1351,49 @@ _DIFF_METRICS: tuple[tuple[str, int], ...] = (
     ("io_psi_some10", 1),
     ("mem_psi_some10", 1),
 )
+_CPU_TRIAGE_DIFF_METRICS: tuple[tuple[str, int], ...] = _DIFF_METRICS + (
+    ("reaped_child_cpu_pct", 1),
+    ("unaccounted_cpu_pct", 1),
+    ("cpu_psi_some10", 1),
+)
+_NET_DIFF_METRICS: tuple[tuple[str, int], ...] = (
+    ("net_rx_kbps", 1),
+    ("net_tx_kbps", 1),
+    ("net_link_errors", 1),
+    ("net_drops", 1),
+    ("tcp_retrans_rate_pct", 2),
+    ("tcp_retrans_segs", 1),
+    ("tcp_estab", 1),
+    ("tcp_close_wait", 1),
+    ("tcp_queue_kib", 1),
+    ("udp_rcvbuf_errors", 1),
+    ("softnet_dropped", 1),
+    ("softnet_squeeze", 1),
+)
+_SYSTEMD_DIFF_METRICS: tuple[tuple[str, int], ...] = (
+    ("units_mem_pressure", 1),
+    ("units_cpu_throttling", 1),
+    ("units_io_pressure", 1),
+    ("units_crash_loop", 1),
+    ("d_threads", 1),
+    ("zombie_pids", 1),
+    ("max_unit_cpu_pct", 1),
+    ("max_unit_throttled_pct", 1),
+    ("max_unit_mem_mib", 1),
+    ("max_unit_io_mibs", 2),
+    ("journal_growth_kibs", 2),
+    ("journal_total_mib", 2),
+)
+
+
+def _metrics_for_source(source_tool: str) -> tuple[tuple[str, int], ...]:
+    if source_tool == "sys-cpu-triage":
+        return _CPU_TRIAGE_DIFF_METRICS
+    if source_tool == "sys-net-watch":
+        return _NET_DIFF_METRICS
+    if source_tool == "sys-systemd-watch":
+        return _SYSTEMD_DIFF_METRICS
+    return _DIFF_METRICS
 
 
 def _safe_float(val: Any, default: float = 0.0) -> float:
@@ -1408,9 +1478,15 @@ def load_jsonl_log(path: str | Path) -> tuple[list[dict[str, Any]], list[dict[st
 
 
 def _detect_log_source_tool(snapshots: list[dict[str, Any]]) -> str:
-    """Detect whether JSONL snapshots came from sys-mem-watch, sys-investigate, or mixed sources."""
+    """Detect the telemetry CLI that generated JSONL snapshots, or 'mixed'."""
     if not snapshots:
         return "mixed"
+    if all("workloads" in s for s in snapshots):
+        return "sys-cpu-triage"
+    if all("interfaces_summary" in s and "snmp" in s and "softnet" in s for s in snapshots):
+        return "sys-net-watch"
+    if all("problem_units" in s and "top_slices" in s and "journal" in s for s in snapshots):
+        return "sys-systemd-watch"
     if all("top_rss" in s and "disks" not in s for s in snapshots):
         return "sys-mem-watch"
     if all("disks" in s or "cpu_pct" in s for s in snapshots):
@@ -1449,6 +1525,9 @@ def _extract_snapshot_metrics(rep: dict[str, Any]) -> dict[str, Any]:
     d_threads = _safe_int(load.get("d_threads"))
     if d_threads == 0 and isinstance(rep.get("threads"), dict):
         d_threads = _safe_int(rep["threads"].get("d_threads"))
+    sysd_summary = rep.get("summary") if isinstance(rep.get("summary"), dict) else {}
+    if d_threads == 0 and "load" not in rep and sysd_summary:
+        d_threads = _safe_int(sysd_summary.get("total_d_state_pids"))
 
     mem = rep.get("memory") if isinstance(rep.get("memory"), dict) else {}
     dirty_gib = round(_safe_float(mem.get("dirty_gib")), 2)
@@ -1456,6 +1535,9 @@ def _extract_snapshot_metrics(rep: dict[str, Any]) -> dict[str, Any]:
     swap_used_pct = round(_safe_float(mem.get("swap_used_pct")), 1)
 
     psi = rep.get("psi") if isinstance(rep.get("psi"), dict) else {}
+    cpu_node = psi.get("cpu")
+    cpu_some = cpu_node.get("some") if isinstance(cpu_node, dict) else None
+    cpu_psi = _safe_float(cpu_some.get("avg10") if isinstance(cpu_some, dict) else 0.0)
     io_node = psi.get("io")
     io_some = io_node.get("some") if isinstance(io_node, dict) else None
     io_psi = _safe_float(io_some.get("avg10") if isinstance(io_some, dict) else 0.0)
@@ -1505,6 +1587,68 @@ def _extract_snapshot_metrics(rep: dict[str, Any]) -> dict[str, Any]:
         if max_nvme_temp is None or val > max_nvme_temp:
             max_nvme_temp = val
             max_nvme_ctrl = str(n.get("controller") or "nvme")
+    if max_nvme_temp is None and rep.get("nvme_max_temp_c") is not None and not isinstance(rep.get("nvme_max_temp_c"), bool):
+        max_nvme_temp = round(_safe_float(rep.get("nvme_max_temp_c")), 1)
+        max_nvme_ctrl = "nvme"
+
+    reaped_child_cpu_pct = round(_safe_float(rep.get("reaped_child_cpu_pct")), 1)
+    unaccounted_cpu_pct = round(_safe_float(rep.get("unaccounted_cpu_pct")), 1)
+
+    # sys-net-watch metrics
+    isum = rep.get("interfaces_summary") if isinstance(rep.get("interfaces_summary"), dict) else {}
+    ifaces_raw = rep.get("interfaces") if isinstance(rep.get("interfaces"), list) else []
+    net_rx_kbps = round(sum(_safe_float(r.get("rx_kbps")) for r in ifaces_raw if isinstance(r, dict)), 1)
+    net_tx_kbps = round(sum(_safe_float(r.get("tx_kbps")) for r in ifaces_raw if isinstance(r, dict)), 1)
+    net_link_errors = round(_safe_float(isum.get("link_errors_delta")), 1)
+    net_drops = round(_safe_float(isum.get("drops_delta")), 1)
+    sockets_node = rep.get("sockets") if isinstance(rep.get("sockets"), dict) else {}
+    tcp_sock = sockets_node.get("tcp") if isinstance(sockets_node.get("tcp"), dict) else {}
+    tcp_states = tcp_sock.get("states") if isinstance(tcp_sock.get("states"), dict) else {}
+    tcp_estab = round(_safe_float(tcp_states.get("ESTABLISHED")), 1)
+    tcp_close_wait = round(_safe_float(tcp_states.get("CLOSE_WAIT")), 1)
+    tcp_queue_kib = round(
+        (_safe_float(tcp_sock.get("tx_queue_bytes")) + _safe_float(tcp_sock.get("rx_queue_bytes"))) / 1024.0,
+        1,
+    )
+    snmp_node = rep.get("snmp") if isinstance(rep.get("snmp"), dict) else {}
+    snmp_tcp = snmp_node.get("tcp") if isinstance(snmp_node.get("tcp"), dict) else {}
+    snmp_udp = snmp_node.get("udp") if isinstance(snmp_node.get("udp"), dict) else {}
+    tcp_retrans_rate_pct = round(_safe_float(snmp_tcp.get("retrans_rate_pct")), 2)
+    tcp_retrans_segs = round(_safe_float(snmp_tcp.get("retrans_segs_delta")), 1)
+    udp_rcvbuf_errors = round(_safe_float(snmp_udp.get("rcvbuf_errors_delta")), 1)
+    softnet_node = rep.get("softnet") if isinstance(rep.get("softnet"), dict) else {}
+    softnet_dropped = round(_safe_float(softnet_node.get("dropped_delta")), 1)
+    softnet_squeeze = round(_safe_float(softnet_node.get("time_squeeze_delta")), 1)
+
+    # sys-systemd-watch metrics
+    units_mem_pressure = round(_safe_float(sysd_summary.get("units_memory_pressure")), 1)
+    units_cpu_throttling = round(_safe_float(sysd_summary.get("units_cpu_throttling")), 1)
+    units_io_pressure = round(_safe_float(sysd_summary.get("units_io_pressure")), 1)
+    units_crash_loop = round(_safe_float(sysd_summary.get("units_crash_loop")), 1)
+    zombie_pids = round(_safe_float(sysd_summary.get("total_zombie_pids")), 1)
+    sysd_prob = rep.get("problem_units") if isinstance(rep.get("problem_units"), list) else []
+    sysd_top_cpu = rep.get("top_cpu") if isinstance(rep.get("top_cpu"), list) else []
+    sysd_top_mem = rep.get("top_memory") if isinstance(rep.get("top_memory"), list) else []
+    sysd_top_io = rep.get("top_io") if isinstance(rep.get("top_io"), list) else []
+    max_unit_cpu_pct = round(
+        max((_safe_float(u.get("cpu_pct")) for u in (sysd_top_cpu + sysd_prob) if isinstance(u, dict)), default=0.0),
+        1,
+    )
+    max_unit_throttled_pct = round(
+        max((_safe_float(u.get("cpu_throttled_pct")) for u in (sysd_top_cpu + sysd_prob) if isinstance(u, dict)), default=0.0),
+        1,
+    )
+    max_unit_mem_mib = round(
+        max((_safe_float(u.get("memory_current_mib")) for u in (sysd_top_mem + sysd_prob) if isinstance(u, dict)), default=0.0),
+        1,
+    )
+    max_unit_io_mibs = round(
+        max((_safe_float(u.get("io_total_mibs")) for u in (sysd_top_io + sysd_prob) if isinstance(u, dict)), default=0.0),
+        2,
+    )
+    journal_node = rep.get("journal") if isinstance(rep.get("journal"), dict) else {}
+    journal_growth_kibs = round(_safe_float(journal_node.get("growth_rate_kibs")), 2)
+    journal_total_mib = round(_safe_float(journal_node.get("total_mib")), 2)
 
     ts = str(rep.get("timestamp") or "")
     return {
@@ -1529,25 +1673,58 @@ def _extract_snapshot_metrics(rep: dict[str, Any]) -> dict[str, Any]:
         "max_aqu_dev": max_aqu_dev,
         "io_psi_some10": round(io_psi, 1),
         "mem_psi_some10": round(mem_psi, 1),
+        "cpu_psi_some10": round(cpu_psi, 1),
+        "reaped_child_cpu_pct": reaped_child_cpu_pct,
+        "unaccounted_cpu_pct": unaccounted_cpu_pct,
+        "net_rx_kbps": net_rx_kbps,
+        "net_tx_kbps": net_tx_kbps,
+        "net_link_errors": net_link_errors,
+        "net_drops": net_drops,
+        "tcp_retrans_rate_pct": tcp_retrans_rate_pct,
+        "tcp_retrans_segs": tcp_retrans_segs,
+        "tcp_estab": tcp_estab,
+        "tcp_close_wait": tcp_close_wait,
+        "tcp_queue_kib": tcp_queue_kib,
+        "udp_rcvbuf_errors": udp_rcvbuf_errors,
+        "softnet_dropped": softnet_dropped,
+        "softnet_squeeze": softnet_squeeze,
+        "units_mem_pressure": units_mem_pressure,
+        "units_cpu_throttling": units_cpu_throttling,
+        "units_io_pressure": units_io_pressure,
+        "units_crash_loop": units_crash_loop,
+        "zombie_pids": zombie_pids,
+        "max_unit_cpu_pct": max_unit_cpu_pct,
+        "max_unit_throttled_pct": max_unit_throttled_pct,
+        "max_unit_mem_mib": max_unit_mem_mib,
+        "max_unit_io_mibs": max_unit_io_mibs,
+        "journal_growth_kibs": journal_growth_kibs,
+        "journal_total_mib": journal_total_mib,
         "per_disk": per_disk,
         "max_nvme_temp_c": max_nvme_temp,
         "max_nvme_ctrl": max_nvme_ctrl,
     }
 
 
-def _compute_cohort_averages(extracted: list[dict[str, Any]]) -> dict[str, float]:
+def _compute_cohort_averages(
+    extracted: list[dict[str, Any]],
+    metrics: tuple[tuple[str, int], ...] = _DIFF_METRICS,
+) -> dict[str, float]:
     n = len(extracted)
     if n == 0:
-        return {k: 0.0 for k, _ in _DIFF_METRICS}
+        return {k: 0.0 for k, _ in metrics}
     return {
         key: round(sum(item[key] for item in extracted) / n, digits)
-        for key, digits in _DIFF_METRICS
+        for key, digits in metrics
     }
 
 
-def _compute_metric_deltas(before: dict[str, Any], after: dict[str, Any]) -> dict[str, dict[str, float]]:
+def _compute_metric_deltas(
+    before: dict[str, Any],
+    after: dict[str, Any],
+    metrics: tuple[tuple[str, int], ...] = _DIFF_METRICS,
+) -> dict[str, dict[str, float]]:
     out: dict[str, dict[str, float]] = {}
-    for key, digits in _DIFF_METRICS:
+    for key, digits in metrics:
         b = round(float(before[key]), digits)
         a = round(float(after[key]), digits)
         out[key] = {"before": b, "after": a, "delta": round(a - b, digits)}
@@ -1557,6 +1734,7 @@ def _compute_metric_deltas(before: dict[str, Any], after: dict[str, Any]) -> dic
 def _summarize_extracted_log(
     extracted: list[dict[str, Any]],
     corrupt: list[dict[str, Any]],
+    source_tool: str = "sys-investigate",
 ) -> dict[str, Any]:
     n = len(extracted)
     first_ts = extracted[0]["timestamp"] if n else ""
@@ -1582,28 +1760,49 @@ def _summarize_extracted_log(
             res["device"] = best[dev_key]
         return res
 
-    min_avail = min(extracted, key=lambda x: x["mem_avail_gib"])
-    peaks: dict[str, Any] = {
-        "dirty_gib": _peak_max("dirty_gib"),
-        "w_await_ms": _peak_max("max_w_await_ms", "max_w_await_dev"),
-        "disk_util_pct": _peak_max("max_disk_util_pct", "max_disk_util_dev"),
-        "aqu_sz": _peak_max("max_aqu_sz", "max_aqu_dev"),
-        "cpu_busy_pct": _peak_max("cpu_busy_pct"),
-        "cpu_wa_pct": _peak_max("cpu_wa_pct"),
-        "load1": _peak_max("load1"),
-        "d_threads": {"value": int(max(extracted, key=lambda x: x["d_threads"])["d_threads"]), "timestamp": max(extracted, key=lambda x: x["d_threads"])["timestamp"]},
-        "min_mem_avail_gib": {"value": min_avail["mem_avail_gib"], "timestamp": min_avail["timestamp"]},
-        "swap_used_pct": _peak_max("swap_used_pct"),
-        "io_psi_some10": _peak_max("io_psi_some10"),
-    }
-    nvme_samples = [x for x in extracted if x["max_nvme_temp_c"] is not None]
-    if nvme_samples:
-        hot = max(nvme_samples, key=lambda x: float(x["max_nvme_temp_c"]))
-        peaks["nvme_temp_c"] = {
-            "value": hot["max_nvme_temp_c"],
-            "controller": hot["max_nvme_ctrl"],
-            "timestamp": hot["timestamp"],
+    metrics = _metrics_for_source(source_tool)
+    if source_tool == "sys-net-watch":
+        peaks = {key: _peak_max(key) for key, _ in metrics}
+    elif source_tool == "sys-systemd-watch":
+        peaks = {key: _peak_max(key) for key, _ in metrics}
+        peaks["d_threads"] = {
+            "value": int(peaks["d_threads"]["value"]),
+            "timestamp": peaks["d_threads"]["timestamp"],
         }
+        peaks["zombie_pids"] = {
+            "value": int(peaks["zombie_pids"]["value"]),
+            "timestamp": peaks["zombie_pids"]["timestamp"],
+        }
+    else:
+        min_avail = min(extracted, key=lambda x: x["mem_avail_gib"])
+        peaks = {
+            "dirty_gib": _peak_max("dirty_gib"),
+            "w_await_ms": _peak_max("max_w_await_ms", "max_w_await_dev"),
+            "disk_util_pct": _peak_max("max_disk_util_pct", "max_disk_util_dev"),
+            "aqu_sz": _peak_max("max_aqu_sz", "max_aqu_dev"),
+            "cpu_busy_pct": _peak_max("cpu_busy_pct"),
+            "cpu_wa_pct": _peak_max("cpu_wa_pct"),
+            "load1": _peak_max("load1"),
+            "d_threads": {
+                "value": int(max(extracted, key=lambda x: x["d_threads"])["d_threads"]),
+                "timestamp": max(extracted, key=lambda x: x["d_threads"])["timestamp"],
+            },
+            "min_mem_avail_gib": {"value": min_avail["mem_avail_gib"], "timestamp": min_avail["timestamp"]},
+            "swap_used_pct": _peak_max("swap_used_pct"),
+            "io_psi_some10": _peak_max("io_psi_some10"),
+        }
+        if source_tool == "sys-cpu-triage":
+            peaks["reaped_child_cpu_pct"] = _peak_max("reaped_child_cpu_pct")
+            peaks["unaccounted_cpu_pct"] = _peak_max("unaccounted_cpu_pct")
+            peaks["cpu_psi_some10"] = _peak_max("cpu_psi_some10")
+        nvme_samples = [x for x in extracted if x["max_nvme_temp_c"] is not None]
+        if nvme_samples:
+            hot = max(nvme_samples, key=lambda x: float(x["max_nvme_temp_c"]))
+            peaks["nvme_temp_c"] = {
+                "value": hot["max_nvme_temp_c"],
+                "controller": hot["max_nvme_ctrl"],
+                "timestamp": hot["timestamp"],
+            }
 
     return {
         "snapshot_count": n,
@@ -1616,7 +1815,7 @@ def _summarize_extracted_log(
             "bottleneck": dict(sorted(bn_counts.items())),
             "productivity": dict(sorted(pr_counts.items())),
         },
-        "averages": _compute_cohort_averages(extracted),
+        "averages": _compute_cohort_averages(extracted, metrics=metrics),
         "peaks": peaks,
     }
 
@@ -1672,6 +1871,9 @@ def _collect_recurring_offenders(snapshots: list[dict[str, Any]], top_n: int = 1
     mem_grower_comms: Counter[str] = Counter()
     oom_risk_comms: Counter[str] = Counter()
     overlap_groups: Counter[str] = Counter()
+    cpu_workloads: Counter[str] = Counter()
+    net_ifaces: Counter[str] = Counter()
+    systemd_units: Counter[str] = Counter()
 
     for rep in snapshots:
         wchans = rep.get("d_state_wchans")
@@ -1696,6 +1898,27 @@ def _collect_recurring_offenders(snapshots: list[dict[str, Any]], top_n: int = 1
         for o in rep.get("overlapping_workloads") or []:
             if isinstance(o, dict) and o.get("group"):
                 overlap_groups[str(o["group"])] += 1
+        for w in rep.get("workloads") or []:
+            if isinstance(w, dict) and w.get("workload"):
+                if (
+                    bool(w.get("is_issue"))
+                    or _safe_float(w.get("cpu_pct_total")) >= 20.0
+                    or _safe_float(w.get("child_cpu_pct_total")) >= 20.0
+                ):
+                    cpu_workloads[str(w["workload"])] += 1
+        for iface_row in rep.get("interfaces") or []:
+            if isinstance(iface_row, dict) and iface_row.get("iface"):
+                bad_cnt = (
+                    _safe_int(iface_row.get("rx_errs_delta"))
+                    + _safe_int(iface_row.get("tx_errs_delta"))
+                    + _safe_int(iface_row.get("rx_drop_delta"))
+                    + _safe_int(iface_row.get("tx_drop_delta"))
+                )
+                if bad_cnt > 0:
+                    net_ifaces[str(iface_row["iface"])] += 1
+        for unit_row in rep.get("problem_units") or []:
+            if isinstance(unit_row, dict) and unit_row.get("unit"):
+                systemd_units[str(unit_row["unit"])] += 1
 
     return {
         "d_state_wchans": dict(wchan_totals.most_common(top_n)),
@@ -1705,6 +1928,9 @@ def _collect_recurring_offenders(snapshots: list[dict[str, Any]], top_n: int = 1
         "mem_grower_comms": [{"comm": c, "snapshots": n} for c, n in mem_grower_comms.most_common(top_n)],
         "oom_risk_comms": [{"comm": c, "snapshots": n} for c, n in oom_risk_comms.most_common(top_n)],
         "overlapping_groups": [{"group": g, "snapshots": n} for g, n in overlap_groups.most_common(top_n)],
+        "cpu_workloads": [{"workload": w, "snapshots": n} for w, n in cpu_workloads.most_common(top_n)],
+        "net_ifaces": [{"iface": i, "snapshots": n} for i, n in net_ifaces.most_common(top_n)],
+        "systemd_units": [{"unit": u, "snapshots": n} for u, n in systemd_units.most_common(top_n)],
     }
 
 
@@ -1717,6 +1943,7 @@ def classify_log_trend(
     recent_issue_rate_pct: float,
     avg_deltas: dict[str, dict[str, float]],
     peaks: dict[str, Any],
+    source_tool: str = "sys-investigate",
 ) -> dict[str, Any]:
     """Classify overall health trend across a JSONL telemetry log or baseline-vs-target pair."""
     earliest_issue = bool(earliest["verdict"]["is_issue"])
@@ -1752,30 +1979,66 @@ def classify_log_trend(
 
     # Check material metric degradation between baseline and recent cohorts.
     degradation_signals: list[str] = []
-    d_dirty = avg_deltas["dirty_gib"]
-    if d_dirty["delta"] >= 1.5 and d_dirty["after"] >= 2.0:
-        degradation_signals.append(f"avg dirty backlog rose {d_dirty['before']:.2f} -> {d_dirty['after']:.2f} GiB")
-    d_wait = avg_deltas["max_w_await_ms"]
-    if d_wait["delta"] >= 50.0 and d_wait["after"] >= 50.0:
-        degradation_signals.append(f"avg peak w_await rose {d_wait['before']:.1f} -> {d_wait['after']:.1f} ms")
-    d_util = avg_deltas["max_disk_util_pct"]
-    if d_util["delta"] >= 20.0 and d_util["after"] >= 85.0:
-        degradation_signals.append(f"avg peak disk util rose {d_util['before']:.1f}% -> {d_util['after']:.1f}%")
-    d_wa = avg_deltas["cpu_wa_pct"]
-    if d_wa["delta"] >= 15.0 and d_wa["after"] >= 20.0:
-        degradation_signals.append(f"avg CPU iowait rose {d_wa['before']:.1f}% -> {d_wa['after']:.1f}%")
-    d_mem = avg_deltas["mem_avail_gib"]
-    if d_mem["delta"] <= -4.0 and d_mem["after"] < 2.0:
-        degradation_signals.append(f"avg available memory dropped {d_mem['before']:.2f} -> {d_mem['after']:.2f} GiB")
-    d_dth = avg_deltas["d_threads"]
-    if d_dth["delta"] >= 8.0 and d_dth["after"] >= 12.0:
-        degradation_signals.append(f"avg D-state threads rose {d_dth['before']:.1f} -> {d_dth['after']:.1f}")
-    d_swap = avg_deltas["swap_used_pct"]
-    if d_swap["delta"] >= 15.0 and d_swap["after"] >= 25.0:
-        degradation_signals.append(f"avg swap usage rose {d_swap['before']:.1f}% -> {d_swap['after']:.1f}%")
-    d_mpsi = avg_deltas["mem_psi_some10"]
-    if d_mpsi["delta"] >= 15.0 and d_mpsi["after"] >= 20.0:
-        degradation_signals.append(f"avg memory PSI some10 rose {d_mpsi['before']:.1f}% -> {d_mpsi['after']:.1f}%")
+    if source_tool == "sys-net-watch":
+        if (d := avg_deltas["net_link_errors"])["delta"] >= 1.0 and d["after"] >= 1.0:
+            degradation_signals.append(f"avg link errors rose {d['before']:.1f} -> {d['after']:.1f}")
+        if (d := avg_deltas["net_drops"])["delta"] >= 5.0 and d["after"] >= 5.0:
+            degradation_signals.append(f"avg NIC drops rose {d['before']:.1f} -> {d['after']:.1f}")
+        if (d := avg_deltas["tcp_retrans_rate_pct"])["delta"] >= 1.0 and d["after"] >= 2.0:
+            degradation_signals.append(f"avg TCP retrans rate rose {d['before']:.2f}% -> {d['after']:.2f}%")
+        if (d := avg_deltas["softnet_dropped"])["delta"] >= 5.0 and d["after"] >= 5.0:
+            degradation_signals.append(f"avg softnet drops rose {d['before']:.1f} -> {d['after']:.1f}")
+        if (d := avg_deltas["tcp_close_wait"])["delta"] >= 20.0 and d["after"] >= 50.0:
+            degradation_signals.append(f"avg CLOSE_WAIT sockets rose {d['before']:.1f} -> {d['after']:.1f}")
+        if (d := avg_deltas["udp_rcvbuf_errors"])["delta"] >= 5.0 and d["after"] >= 5.0:
+            degradation_signals.append(f"avg UDP rcvbuf errors rose {d['before']:.1f} -> {d['after']:.1f}")
+    elif source_tool == "sys-systemd-watch":
+        if (d := avg_deltas["units_mem_pressure"])["delta"] >= 1.0 and d["after"] >= 1.0:
+            degradation_signals.append(f"avg units under memory pressure rose {d['before']:.1f} -> {d['after']:.1f}")
+        if (d := avg_deltas["units_cpu_throttling"])["delta"] >= 1.0 and d["after"] >= 1.0:
+            degradation_signals.append(f"avg throttled units rose {d['before']:.1f} -> {d['after']:.1f}")
+        if (d := avg_deltas["units_io_pressure"])["delta"] >= 1.0 and d["after"] >= 1.0:
+            degradation_signals.append(f"avg units under I/O pressure rose {d['before']:.1f} -> {d['after']:.1f}")
+        if (d := avg_deltas["units_crash_loop"])["delta"] >= 1.0 and d["after"] >= 1.0:
+            degradation_signals.append(f"avg crash-looping units rose {d['before']:.1f} -> {d['after']:.1f}")
+        if (d := avg_deltas["max_unit_throttled_pct"])["delta"] >= 15.0 and d["after"] >= 25.0:
+            degradation_signals.append(f"avg peak unit throttling rose {d['before']:.1f}% -> {d['after']:.1f}%")
+        if (d := avg_deltas["journal_growth_kibs"])["delta"] >= 256.0 and d["after"] >= 512.0:
+            degradation_signals.append(f"avg journal growth rose {d['before']:.1f} -> {d['after']:.1f} KiB/s")
+        if (d := avg_deltas["zombie_pids"])["delta"] >= 5.0 and d["after"] >= 10.0:
+            degradation_signals.append(f"avg zombie PIDs rose {d['before']:.1f} -> {d['after']:.1f}")
+    else:
+        d_dirty = avg_deltas["dirty_gib"]
+        if d_dirty["delta"] >= 1.5 and d_dirty["after"] >= 2.0:
+            degradation_signals.append(f"avg dirty backlog rose {d_dirty['before']:.2f} -> {d_dirty['after']:.2f} GiB")
+        d_wait = avg_deltas["max_w_await_ms"]
+        if d_wait["delta"] >= 50.0 and d_wait["after"] >= 50.0:
+            degradation_signals.append(f"avg peak w_await rose {d_wait['before']:.1f} -> {d_wait['after']:.1f} ms")
+        d_util = avg_deltas["max_disk_util_pct"]
+        if d_util["delta"] >= 20.0 and d_util["after"] >= 85.0:
+            degradation_signals.append(f"avg peak disk util rose {d_util['before']:.1f}% -> {d_util['after']:.1f}%")
+        d_wa = avg_deltas["cpu_wa_pct"]
+        if d_wa["delta"] >= 15.0 and d_wa["after"] >= 20.0:
+            degradation_signals.append(f"avg CPU iowait rose {d_wa['before']:.1f}% -> {d_wa['after']:.1f}%")
+        d_mem = avg_deltas["mem_avail_gib"]
+        if d_mem["delta"] <= -4.0 and d_mem["after"] < 2.0:
+            degradation_signals.append(f"avg available memory dropped {d_mem['before']:.2f} -> {d_mem['after']:.2f} GiB")
+        d_dth = avg_deltas["d_threads"]
+        if d_dth["delta"] >= 8.0 and d_dth["after"] >= 12.0:
+            degradation_signals.append(f"avg D-state threads rose {d_dth['before']:.1f} -> {d_dth['after']:.1f}")
+        d_swap = avg_deltas["swap_used_pct"]
+        if d_swap["delta"] >= 15.0 and d_swap["after"] >= 25.0:
+            degradation_signals.append(f"avg swap usage rose {d_swap['before']:.1f}% -> {d_swap['after']:.1f}%")
+        d_mpsi = avg_deltas["mem_psi_some10"]
+        if d_mpsi["delta"] >= 15.0 and d_mpsi["after"] >= 20.0:
+            degradation_signals.append(f"avg memory PSI some10 rose {d_mpsi['before']:.1f}% -> {d_mpsi['after']:.1f}%")
+        if source_tool == "sys-cpu-triage":
+            if (d := avg_deltas["reaped_child_cpu_pct"])["delta"] >= 50.0 and d["after"] >= 100.0:
+                degradation_signals.append(f"avg reaped-child CPU rose {d['before']:.1f}% -> {d['after']:.1f}%")
+            if (d := avg_deltas["unaccounted_cpu_pct"])["delta"] >= 50.0 and d["after"] >= 100.0:
+                degradation_signals.append(f"avg unaccounted CPU rose {d['before']:.1f}% -> {d['after']:.1f}%")
+            if (d := avg_deltas["cpu_psi_some10"])["delta"] >= 15.0 and d["after"] >= 25.0:
+                degradation_signals.append(f"avg CPU PSI some10 rose {d['before']:.1f}% -> {d['after']:.1f}%")
 
     if (
         (not earliest_issue and latest_issue)
@@ -1806,21 +2069,62 @@ def classify_log_trend(
     )
     if degradation_signals:
         reasons.append("Degradation signals: " + "; ".join(degradation_signals) + ".")
-    if peaks["dirty_gib"]["value"] >= 2.0 or peaks["w_await_ms"]["value"] >= 100.0:
-        reasons.append(
-            f"Observed peaks: dirty={peaks['dirty_gib']['value']:.2f} GiB, "
-            f"w_await={peaks['w_await_ms']['value']:.1f} ms ({peaks['w_await_ms'].get('device', '-')}), "
-            f"util={peaks['disk_util_pct']['value']:.1f}%."
-        )
+    if source_tool == "sys-net-watch":
+        if (
+            peaks["net_link_errors"]["value"] > 0
+            or peaks["net_drops"]["value"] > 0
+            or peaks["tcp_retrans_rate_pct"]["value"] >= 1.0
+        ):
+            reasons.append(
+                f"Observed peaks: link_errs={peaks['net_link_errors']['value']:.0f}, "
+                f"drops={peaks['net_drops']['value']:.0f}, "
+                f"retrans={peaks['tcp_retrans_rate_pct']['value']:.2f}%."
+            )
+    elif source_tool == "sys-systemd-watch":
+        if (
+            peaks["max_unit_throttled_pct"]["value"] >= 20.0
+            or peaks["journal_growth_kibs"]["value"] >= 256.0
+            or peaks["units_crash_loop"]["value"] > 0
+        ):
+            reasons.append(
+                f"Observed peaks: unit_cpu={peaks['max_unit_cpu_pct']['value']:.1f}%, "
+                f"throttled={peaks['max_unit_throttled_pct']['value']:.1f}%, "
+                f"journal_growth={peaks['journal_growth_kibs']['value']:.1f} KiB/s."
+            )
+    else:
+        if peaks["dirty_gib"]["value"] >= 2.0 or peaks["w_await_ms"]["value"] >= 100.0:
+            reasons.append(
+                f"Observed peaks: dirty={peaks['dirty_gib']['value']:.2f} GiB, "
+                f"w_await={peaks['w_await_ms']['value']:.1f} ms ({peaks['w_await_ms'].get('device', '-')}), "
+                f"util={peaks['disk_util_pct']['value']:.1f}%."
+            )
 
     if status == "DEGRADING":
-        recommendations.append(
-            "Performance is degrading across the sampled log; inspect peak writers, D-state wchans, and serialize heavy disk workloads."
-        )
+        if source_tool == "sys-net-watch":
+            recommendations.append(
+                "Network health is degrading across the sampled log; inspect interface drops/link errors, TCP retransmits, and socket queues."
+            )
+        elif source_tool == "sys-systemd-watch":
+            recommendations.append(
+                "Systemd cgroup health is degrading across the sampled log; inspect flagged units, CPU throttling, memory pressure, and journal bursts."
+            )
+        else:
+            recommendations.append(
+                "Performance is degrading across the sampled log; inspect peak writers, D-state wchans, and serialize heavy disk workloads."
+            )
     elif status == "PERSISTENT_ISSUE":
-        recommendations.append(
-            "Bottleneck persisted across both baseline and recent windows; throttle concurrent I/O/CPU jobs (e.g. sys-io-guard) and inspect recurring offenders."
-        )
+        if source_tool == "sys-net-watch":
+            recommendations.append(
+                "Network faults persisted across both baseline and recent windows; inspect recurring interfaces, softnet drops, and peer connectivity."
+            )
+        elif source_tool == "sys-systemd-watch":
+            recommendations.append(
+                "Unit cgroup pressure or crash loops persisted across both windows; inspect recurring problem units with systemctl/journalctl."
+            )
+        else:
+            recommendations.append(
+                "Bottleneck persisted across both baseline and recent windows; throttle concurrent I/O/CPU jobs (e.g. sys-io-guard) and inspect recurring offenders."
+            )
     elif status == "RECOVERING":
         recommendations.append(
             "Recent window shows recovery from earlier issues; continue monitoring briefly to confirm stability."
@@ -1861,11 +2165,13 @@ def diff_jsonl_logs(
         raise ValueError(
             f"no valid snapshots found in {log_path} (corrupt_lines={len(target_corrupt)})"
         )
-    target_ext = [_extract_snapshot_metrics(r) for r in target_raw]
-    target_summary = _summarize_extracted_log(target_ext, target_corrupt)
+    source_tool = _detect_log_source_tool(target_raw)
+    effective_tool = source_tool
 
     baseline_summary: dict[str, Any] | None = None
     baseline_paths: list[Path] | None = None
+    base_ext: list[dict[str, Any]] = []
+    base_corrupt: list[dict[str, Any]] = []
     if baseline_path is not None:
         comparison_mode = "two_file"
         baseline_paths = resolve_log_paths(baseline_path)
@@ -1874,9 +2180,17 @@ def diff_jsonl_logs(
             raise ValueError(
                 f"no valid snapshots found in baseline {baseline_path} (corrupt_lines={len(base_corrupt)})"
             )
+        base_tool = _detect_log_source_tool(base_raw)
+        if base_tool != source_tool:
+            effective_tool = "mixed"
         base_ext = [_extract_snapshot_metrics(r) for r in base_raw]
-        baseline_summary = _summarize_extracted_log(base_ext, base_corrupt)
+        baseline_summary = _summarize_extracted_log(base_ext, base_corrupt, source_tool=effective_tool)
 
+    metrics = _metrics_for_source(effective_tool)
+    target_ext = [_extract_snapshot_metrics(r) for r in target_raw]
+    target_summary = _summarize_extracted_log(target_ext, target_corrupt, source_tool=effective_tool)
+
+    if baseline_path is not None:
         if window is not None:
             baseline_cohort = base_ext[-window:]
             recent_cohort = target_ext[-window:]
@@ -1922,9 +2236,9 @@ def diff_jsonl_logs(
         before_label = "earliest"
         after_label = "latest"
 
-    b_avg = _compute_cohort_averages(baseline_cohort)
-    r_avg = _compute_cohort_averages(recent_cohort)
-    avg_deltas = _compute_metric_deltas(b_avg, r_avg)
+    b_avg = _compute_cohort_averages(baseline_cohort, metrics=metrics)
+    r_avg = _compute_cohort_averages(recent_cohort, metrics=metrics)
+    avg_deltas = _compute_metric_deltas(b_avg, r_avg, metrics=metrics)
 
     b_issue_rate = round(
         100.0 * sum(1 for x in baseline_cohort if x["verdict"]["is_issue"]) / len(baseline_cohort),
@@ -1946,13 +2260,14 @@ def diff_jsonl_logs(
         recent_issue_rate_pct=r_issue_rate,
         avg_deltas=avg_deltas,
         peaks=target_summary["peaks"],
+        source_tool=effective_tool,
     )
 
     rep: dict[str, Any] = {
         "mode": "diff_log",
         "version": VERSION,
         "comparison_mode": comparison_mode,
-        "source_tool": _detect_log_source_tool(target_raw),
+        "source_tool": effective_tool,
         "log_path": str(log_path),
         "matched_files": [str(p) for p in target_paths],
         "baseline_path": str(baseline_path) if baseline_path is not None else None,
@@ -1967,7 +2282,7 @@ def diff_jsonl_logs(
             "after_timestamp": after_snap["timestamp"],
             "before_verdict": before_snap["verdict"],
             "after_verdict": after_snap["verdict"],
-            "deltas": _compute_metric_deltas(before_snap, after_snap),
+            "deltas": _compute_metric_deltas(before_snap, after_snap, metrics=metrics),
         },
         "window_diff": {
             "baseline_label": baseline_label,
@@ -2040,32 +2355,65 @@ def render_diff_text(rep: dict[str, Any], markdown: bool = False) -> str:
     lines.append("")
 
     lines.append(h("Observed Peaks"))
-    lines.append(
-        f"Dirty={peaks['dirty_gib']['value']:.2f} GiB | "
-        f"W_Await={peaks['w_await_ms']['value']:.1f} ms ({peaks['w_await_ms'].get('device', '-')}) | "
-        f"DiskUtil={peaks['disk_util_pct']['value']:.1f}% ({peaks['disk_util_pct'].get('device', '-')}) | "
-        f"AQU={peaks['aqu_sz']['value']:.2f}"
-    )
-    lines.append(
-        f"CPU Busy={peaks['cpu_busy_pct']['value']:.1f}% | IOWait={peaks['cpu_wa_pct']['value']:.1f}% | "
-        f"Load1={peaks['load1']['value']:.2f} | D-Threads={peaks['d_threads']['value']} | "
-        f"MinMemAvail={peaks['min_mem_avail_gib']['value']:.2f} GiB | Swap={peaks['swap_used_pct']['value']:.1f}%"
-    )
-    if "nvme_temp_c" in peaks:
-        nt = peaks["nvme_temp_c"]
-        lines.append(f"Peak NVMe Temp: {nt['value']:.1f}°C ({nt.get('controller', '-')})")
+    if src_tool == "sys-net-watch":
+        lines.append(
+            f"RX={peaks['net_rx_kbps']['value']:.1f} kbps | TX={peaks['net_tx_kbps']['value']:.1f} kbps | "
+            f"LinkErrs={peaks['net_link_errors']['value']:.0f} | Drops={peaks['net_drops']['value']:.0f} | "
+            f"SoftnetDrop={peaks['softnet_dropped']['value']:.0f}"
+        )
+        lines.append(
+            f"TCP Retrans={peaks['tcp_retrans_rate_pct']['value']:.2f}% ({peaks['tcp_retrans_segs']['value']:.0f} segs) | "
+            f"ESTAB={peaks['tcp_estab']['value']:.0f} | CLOSE_WAIT={peaks['tcp_close_wait']['value']:.0f} | "
+            f"TCP Queue={peaks['tcp_queue_kib']['value']:.1f} KiB | UDP RcvErr={peaks['udp_rcvbuf_errors']['value']:.0f}"
+        )
+    elif src_tool == "sys-systemd-watch":
+        lines.append(
+            f"MemPressUnits={peaks['units_mem_pressure']['value']:.0f} | "
+            f"ThrottledUnits={peaks['units_cpu_throttling']['value']:.0f} | "
+            f"IOPressUnits={peaks['units_io_pressure']['value']:.0f} | "
+            f"CrashLoopUnits={peaks['units_crash_loop']['value']:.0f}"
+        )
+        lines.append(
+            f"UnitCPU={peaks['max_unit_cpu_pct']['value']:.1f}% | "
+            f"UnitThrottle={peaks['max_unit_throttled_pct']['value']:.1f}% | "
+            f"UnitMem={peaks['max_unit_mem_mib']['value']:.1f} MiB | "
+            f"UnitIO={peaks['max_unit_io_mibs']['value']:.2f} MiB/s | "
+            f"JournalGrowth={peaks['journal_growth_kibs']['value']:.2f} KiB/s"
+        )
+    else:
+        lines.append(
+            f"Dirty={peaks['dirty_gib']['value']:.2f} GiB | "
+            f"W_Await={peaks['w_await_ms']['value']:.1f} ms ({peaks['w_await_ms'].get('device', '-')}) | "
+            f"DiskUtil={peaks['disk_util_pct']['value']:.1f}% ({peaks['disk_util_pct'].get('device', '-')}) | "
+            f"AQU={peaks['aqu_sz']['value']:.2f}"
+        )
+        lines.append(
+            f"CPU Busy={peaks['cpu_busy_pct']['value']:.1f}% | IOWait={peaks['cpu_wa_pct']['value']:.1f}% | "
+            f"Load1={peaks['load1']['value']:.2f} | D-Threads={peaks['d_threads']['value']} | "
+            f"MinMemAvail={peaks['min_mem_avail_gib']['value']:.2f} GiB | Swap={peaks['swap_used_pct']['value']:.1f}%"
+        )
+        if src_tool == "sys-cpu-triage" and "reaped_child_cpu_pct" in peaks:
+            lines.append(
+                f"ReapedChild={peaks['reaped_child_cpu_pct']['value']:.1f}% | "
+                f"Unaccounted={peaks['unaccounted_cpu_pct']['value']:.1f}% | "
+                f"CPU PSI={peaks['cpu_psi_some10']['value']:.1f}%"
+            )
+        if "nvme_temp_c" in peaks:
+            nt = peaks["nvme_temp_c"]
+            lines.append(f"Peak NVMe Temp: {nt['value']:.1f}°C ({nt.get('controller', '-')})")
     lines.append("")
 
+    metrics = _metrics_for_source(src_tool or "sys-investigate")
     lines.append(h(f"Point Diff ({evl['before_label']} -> {evl['after_label']})"))
     lines.append(
         f"Verdict: {evl['before_verdict']['bottleneck']}/{evl['before_verdict']['productivity']} -> "
         f"{evl['after_verdict']['bottleneck']}/{evl['after_verdict']['productivity']}"
     )
-    lines.append(f"{'METRIC':<20} {'BEFORE':>10} {'AFTER':>10} {'DELTA':>10}")
-    for key, digits in _DIFF_METRICS:
+    lines.append(f"{'METRIC':<24} {'BEFORE':>10} {'AFTER':>10} {'DELTA':>10}")
+    for key, digits in metrics:
         d = evl["deltas"][key]
         lines.append(
-            f"{key:<20} {d['before']:>10.{digits}f} {d['after']:>10.{digits}f} {_fmt_signed(d['delta'], digits):>10}"
+            f"{key:<24} {d['before']:>10.{digits}f} {d['after']:>10.{digits}f} {_fmt_signed(d['delta'], digits):>10}"
         )
     lines.append("")
 
@@ -2074,11 +2422,11 @@ def render_diff_text(rep: dict[str, Any], markdown: bool = False) -> str:
         f"Issue Rate: {wd['baseline_issue_rate_pct']:.1f}% -> {wd['recent_issue_rate_pct']:.1f}% "
         f"({_fmt_signed(wd['issue_rate_delta_pct'], 1)}%)"
     )
-    lines.append(f"{'AVG METRIC':<20} {'BASELINE':>10} {'RECENT':>10} {'DELTA':>10}")
-    for key, digits in _DIFF_METRICS:
+    lines.append(f"{'AVG METRIC':<24} {'BASELINE':>10} {'RECENT':>10} {'DELTA':>10}")
+    for key, digits in metrics:
         d = wd["avg_deltas"][key]
         lines.append(
-            f"{key:<20} {d['before']:>10.{digits}f} {d['after']:>10.{digits}f} {_fmt_signed(d['delta'], digits):>10}"
+            f"{key:<24} {d['before']:>10.{digits}f} {d['after']:>10.{digits}f} {_fmt_signed(d['delta'], digits):>10}"
         )
     lines.append("")
 
@@ -2099,6 +2447,9 @@ def render_diff_text(rep: dict[str, Any], markdown: bool = False) -> str:
     off = rep["recurring_offenders"]
     mem_growers = off.get("mem_grower_comms") or []
     oom_risks = off.get("oom_risk_comms") or []
+    cpu_workloads = off.get("cpu_workloads") or []
+    net_ifaces = off.get("net_ifaces") or []
+    systemd_units = off.get("systemd_units") or []
     if (
         off["d_state_wchans"]
         or off["d_state_comms"]
@@ -2106,6 +2457,9 @@ def render_diff_text(rep: dict[str, Any], markdown: bool = False) -> str:
         or off["cpu_comms"]
         or mem_growers
         or oom_risks
+        or cpu_workloads
+        or net_ifaces
+        or systemd_units
     ):
         lines.append(h("Recurring Offenders"))
         if off["d_state_wchans"]:
@@ -2120,6 +2474,12 @@ def render_diff_text(rep: dict[str, Any], markdown: bool = False) -> str:
             lines.append("Mem-Grow : " + ", ".join(f"{x['comm']}({x['snapshots']})" for x in mem_growers[:8]))
         if oom_risks:
             lines.append("OOM-Risk : " + ", ".join(f"{x['comm']}({x['snapshots']})" for x in oom_risks[:8]))
+        if cpu_workloads:
+            lines.append("CPU-Work : " + ", ".join(f"{x['workload']}({x['snapshots']})" for x in cpu_workloads[:8]))
+        if net_ifaces:
+            lines.append("Net-Iface: " + ", ".join(f"{x['iface']}({x['snapshots']})" for x in net_ifaces[:8]))
+        if systemd_units:
+            lines.append("Units    : " + ", ".join(f"{x['unit']}({x['snapshots']})" for x in systemd_units[:8]))
         lines.append("")
 
     lines.append(h("Recommendations"))
@@ -2899,12 +3259,27 @@ def build_parser() -> argparse.ArgumentParser:
         help="Append each report as a compact JSONL line to PATH (creates parent directories if needed)",
     )
     p.add_argument(
+        "--log-max-mib",
+        type=float,
+        default=0.0,
+        metavar="MIB",
+        help="Rotate --append-log file once appending would exceed MIB MiB (0 = unlimited, default: 0)",
+    )
+    p.add_argument(
+        "--log-keep",
+        type=int,
+        default=5,
+        metavar="N",
+        help="Number of rotated --append-log backups to retain when --log-max-mib > 0 (default: 5)",
+    )
+    p.add_argument(
         "--diff-log",
         metavar="PATH",
         default=None,
         help=(
             "Summarize trends and diff snapshots in an --append-log JSONL file or glob pattern "
-            "(supports sys-investigate and sys-mem-watch JSONL logs; offline mode)"
+            "(supports sys-investigate, sys-mem-watch, sys-cpu-triage, sys-net-watch, and "
+            "sys-systemd-watch JSONL logs; offline mode)"
         ),
     )
     p.add_argument(
@@ -2912,8 +3287,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="PATH",
         default=None,
         help=(
-            "Baseline JSONL log file or glob pattern (sys-investigate or sys-mem-watch) "
-            "to compare against --diff-log PATH"
+            "Baseline JSONL log file or glob pattern to compare against --diff-log PATH"
         ),
     )
     p.add_argument(
@@ -2952,6 +3326,15 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if args.watch is not None and args.watch < 0:
         print("error: --watch COUNT must be >= 0", file=sys.stderr)
+        return 1
+    if not (0.0 <= args.log_max_mib <= 1048576.0):
+        print("error: --log-max-mib must be between 0 and 1048576", file=sys.stderr)
+        return 1
+    if args.log_keep < 0:
+        print("error: --log-keep N must be >= 0", file=sys.stderr)
+        return 1
+    if args.log_max_mib > 0 and args.append_log is None:
+        print("error: --log-max-mib requires --append-log", file=sys.stderr)
         return 1
     if args.diff_baseline is not None and args.diff_log is None:
         print("error: --diff-baseline requires --diff-log", file=sys.stderr)
@@ -3056,7 +3439,12 @@ def main(argv: list[str] | None = None) -> int:
                 rep = investigate(interval=args.interval, top_n=args.top, no_statvfs=args.no_statvfs)
             last_issue = bool(rep["verdict"]["is_issue"])
             if args.append_log:
-                append_jsonl_log(args.append_log, rep)
+                append_jsonl_log(
+                    args.append_log,
+                    rep,
+                    max_bytes=int(args.log_max_mib * 1024 * 1024) if args.log_max_mib > 0 else 0,
+                    keep=args.log_keep,
+                )
             if args.json:
                 print(json.dumps(rep, indent=2, sort_keys=True), flush=True)
             else:

@@ -555,6 +555,14 @@ class TestCLIAndExitCodes(unittest.TestCase):
             self.assertIn("error:", r2.stderr)
             self.assertNotIn("Traceback", r2.stderr)
 
+            rot = base / "systemd.jsonl"
+            for i in range(3):
+                ssw.append_jsonl_log(rot, {"i": i, "pad": "x" * 40}, max_bytes=70, keep=2)
+            self.assertTrue((base / "systemd.1.jsonl").is_file())
+            self.assertTrue((base / "systemd.2.jsonl").is_file())
+            self.assertEqual(ssw.main(["--log-max-mib", "1"]), 1)
+            self.assertEqual(ssw.main(["--log-keep", "-1"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,6 @@
 # User systemd Timers for `sysadmin-tools`
 
-Optional low-overhead oneshot samplers (`Nice=10`, `IOSchedulingClass=best-effort`, `TimeoutStartSec=30`, `MemoryMax=128M`) that append JSONL telemetry under `~/.local/state/sysadmin-tools/` every 5 minutes (`OnBootSec=2min`, `OnUnitActiveSec=5min`, `RandomizedDelaySec=15s`, `Persistent=true`).
+Optional low-overhead oneshot samplers (`Nice=10`, `IOSchedulingClass=best-effort`, `TimeoutStartSec=30`, `MemoryMax=128M`) that append JSONL telemetry under `~/.local/state/sysadmin-tools/` every 5 minutes (`OnBootSec=2min`, `OnUnitActiveSec=5min`, `RandomizedDelaySec=15s`, `Persistent=true`) with built-in size-capped log rotation (`--log-max-mib 10 --log-keep 5`, keeping up to `*.1.jsonl`..`*.5.jsonl`).
 
 | Unit Pair | Output JSONL | Notes |
 | --- | --- | --- |
@@ -8,7 +8,7 @@ Optional low-overhead oneshot samplers (`Nice=10`, `IOSchedulingClass=best-effor
 | `sys-cpu-triage-sampler.service` / `.timer` | `~/.local/state/sysadmin-tools/cpu-triage.jsonl` | Uses `--no-file-stat` to skip stdout/stderr log `stat()` and tail reads |
 | `sys-mem-watch-sampler.service` / `.timer` | `~/.local/state/sysadmin-tools/mem-watch.jsonl` | Captures `/proc/meminfo`, PSI, zram, and top memory consumers |
 
-> `sys-investigate --diff-log` works on both `~/.local/state/sysadmin-tools/investigate.jsonl` and `~/.local/state/sysadmin-tools/mem-watch.jsonl`.
+> `sys-investigate --diff-log` works on `investigate*.jsonl`, `cpu-triage*.jsonl`, and `mem-watch*.jsonl` (including rotated archives via glob patterns), as well as `sys-net-watch` and `sys-systemd-watch` JSONL logs.
 
 ## Prerequisites
 
@@ -50,6 +50,8 @@ Compare recent baselines with `sys-investigate --diff-log`:
 
 ```bash
 sys-investigate --diff-log ~/.local/state/sysadmin-tools/investigate.jsonl
+sys-investigate --diff-log '~/.local/state/sysadmin-tools/investigate*.jsonl'
+sys-investigate --diff-log ~/.local/state/sysadmin-tools/cpu-triage.jsonl
 sys-investigate --diff-log ~/.local/state/sysadmin-tools/mem-watch.jsonl
 ```
 

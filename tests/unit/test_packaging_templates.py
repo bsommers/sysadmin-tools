@@ -125,6 +125,8 @@ class TestSystemdPackagingTemplates(unittest.TestCase):
         self.assertEqual(args.interval, 1.0)
         self.assertEqual(args.watch, 1)
         self.assertEqual(args.append_log, "%h/.local/state/sysadmin-tools/investigate.jsonl")
+        self.assertEqual(args.log_max_mib, 10.0)
+        self.assertEqual(args.log_keep, 5)
         self.assertTrue(args.no_statvfs)
 
     def test_cpu_triage_service_unit(self) -> None:
@@ -133,6 +135,8 @@ class TestSystemdPackagingTemplates(unittest.TestCase):
         self.assertEqual(args.interval, 1.0)
         self.assertEqual(args.watch, 1)
         self.assertEqual(args.append_log, "%h/.local/state/sysadmin-tools/cpu-triage.jsonl")
+        self.assertEqual(args.log_max_mib, 10.0)
+        self.assertEqual(args.log_keep, 5)
         self.assertTrue(args.no_file_stat)
 
     def test_mem_watch_service_unit(self) -> None:
@@ -141,6 +145,8 @@ class TestSystemdPackagingTemplates(unittest.TestCase):
         self.assertEqual(args.interval, 1.0)
         self.assertEqual(args.watch, 1)
         self.assertEqual(args.append_log, "%h/.local/state/sysadmin-tools/mem-watch.jsonl")
+        self.assertEqual(args.log_max_mib, 10.0)
+        self.assertEqual(args.log_keep, 5)
 
     def test_timer_units(self) -> None:
         for unit_name in SAMPLER_NAMES:
@@ -163,6 +169,8 @@ class TestSystemdPackagingTemplates(unittest.TestCase):
             self.assertIn(f"{unit_name}.timer", readme)
             self.assertIn(f"{unit_name}.service", readme)
         self.assertIn("sys-investigate --diff-log", readme)
+        self.assertIn("--log-max-mib 10 --log-keep 5", readme)
+        self.assertIn("cpu-triage.jsonl", readme)
         self.assertIn("mem-watch.jsonl", readme)
 
 

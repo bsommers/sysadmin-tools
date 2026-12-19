@@ -340,6 +340,14 @@ class TestCLIAndRenderers(unittest.TestCase):
             self.assertIn("# Crash & Reboot Triage @", md)
             self.assertIn("## Step-by-Step Manual Commands", md)
 
+            rot = Path(td) / "crash.jsonl"
+            for i in range(3):
+                sct.append_jsonl_log(rot, {"i": i, "pad": "x" * 40}, max_bytes=70, keep=2)
+            self.assertTrue((Path(td) / "crash.1.jsonl").is_file())
+            self.assertTrue((Path(td) / "crash.2.jsonl").is_file())
+            self.assertEqual(sct.main(["--log-max-mib", "1"]), 1)
+            self.assertEqual(sct.main(["--log-keep", "-1"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

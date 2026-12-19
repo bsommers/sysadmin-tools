@@ -1406,6 +1406,304 @@ class TestDiffLog(unittest.TestCase):
             self.assertEqual(data["recurring_offenders"]["mem_grower_comms"], [{"comm": "cargo", "snapshots": 3}])
             self.assertEqual(data["recurring_offenders"]["oom_risk_comms"], [{"comm": "cargo", "snapshots": 3}])
 
+    def test_sys_cpu_triage_diff_log_and_fork_storm_trend(self) -> None:
+        def _cpu_snap(
+            ts: str,
+            *,
+            productivity: str = "HEALTHY_IDLE",
+            is_issue: bool = False,
+            reaped_pct: float = 0.0,
+            unacct_pct: float = 0.0,
+            cpu_psi: float = 0.2,
+            workloads: list[dict[str, object]] | None = None,
+        ) -> dict[str, object]:
+            return {
+                "version": "0.6.0",
+                "timestamp": ts,
+                "sample_sec": 1.0,
+                "verdict": {
+                    "bottleneck": "CPU_COMPUTE_BOUND" if is_issue else "HEALTHY_IDLE",
+                    "productivity": productivity,
+                    "is_issue": is_issue,
+                },
+                "cpu_pct": {"us": 5.0, "sy": 20.0 if is_issue else 1.0, "ni": 0.0, "wa": 0.0, "id": 75.0},
+                "load": {"cpus": 32, "load1": 20.0 if is_issue else 1.0, "load5": 10.0, "load15": 5.0, "r_threads": 2, "d_threads": 0},
+                "psi": {
+                    "cpu": {"some": {"avg10": cpu_psi}},
+                    "io": {"some": {"avg10": 0.0}},
+                    "memory": {"some": {"avg10": 0.0}},
+                },
+                "memory": {"mem_avail_gib": 64.0, "dirty_gib": 0.1, "swap_used_pct": 0.0},
+                "disks": [],
+                "nvme_max_temp_c": 52.0,
+                "reaped_child_cpu_pct": reaped_pct,
+                "unaccounted_cpu_pct": unacct_pct,
+                "workloads": workloads or [],
+            }
+
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "cpu-triage.jsonl"
+            rows = [
+                _cpu_snap("2026-12-04T10:00:00+00:00"),
+                _cpu_snap("2026-12-04T10:01:00+00:00"),
+                _cpu_snap(
+                    "2026-12-04T10:02:00+00:00",
+                    productivity="SUSPICIOUS_ACTIVITY",
+                    is_issue=True,
+                    reaped_pct=820.0,
+                    unacct_pct=150.0,
+                    cpu_psi=38.0,
+                    workloads=[
+                        {
+                            "workload": "sh -c trap ... sleep 0.05",
+                            "cpu_pct_total": 850.0,
+                            "child_cpu_pct_total": 820.0,
+                            "is_issue": True,
+                        }
+                    ],
+                ),
+                _cpu_snap(
+                    "2026-12-04T10:03:00+00:00",
+                    productivity="SUSPICIOUS_ACTIVITY",
+                    is_issue=True,
+                    reaped_pct=910.0,
+                    unacct_pct=180.0,
+                    cpu_psi=42.0,
+                    workloads=[
+                        {
+                            "workload": "sh -c trap ... sleep 0.05",
+                            "cpu_pct_total": 940.0,
+                            "child_cpu_pct_total": 910.0,
+                            "is_issue": True,
+                        }
+                    ],
+                ),
+            ]
+            p.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+            rep = si.diff_jsonl_logs(p)
+            self.assertEqual(rep["source_tool"], "sys-cpu-triage")
+            self.assertEqual(rep["verdict"]["status"], "DEGRADING")
+            self.assertTrue(rep["verdict"]["is_issue"])
+            reasons = " ".join(rep["verdict"]["reasons"])
+            self.assertIn("avg reaped-child CPU rose", reasons)
+            self.assertIn("avg CPU PSI some10 rose", reasons)
+            self.assertEqual(
+                rep["recurring_offenders"]["cpu_workloads"],
+                [{"workload": "sh -c trap ... sleep 0.05", "snapshots": 2}],
+            )
+            txt = si.render_diff_text(rep)
+            self.assertIn("Source    : sys-cpu-triage", txt)
+            self.assertIn("ReapedChild=910.0%", txt)
+            self.assertIn("CPU-Work : sh -c trap ... sleep 0.05(2)", txt)
+
+    def test_sys_net_watch_diff_log_trend_and_ifaces(self) -> None:
+        def _net_snap(
+            ts: str,
+            *,
+            status: str = "HEALTHY",
+            is_issue: bool = False,
+            rx_kbps: float = 100.0,
+            tx_kbps: float = 80.0,
+            link_errs: int = 0,
+            drops: int = 0,
+            retrans_pct: float = 0.1,
+            retrans_segs: int = 1,
+            softnet_drop: int = 0,
+            eth0_drop: int = 0,
+        ) -> dict[str, object]:
+            return {
+                "version": "0.6.0",
+                "timestamp": ts,
+                "sample_sec": 1.0,
+                "samples": 2,
+                "verdict": {"status": status, "is_issue": is_issue},
+                "interfaces": [
+                    {
+                        "iface": "eth0",
+                        "rx_kbps": rx_kbps,
+                        "tx_kbps": tx_kbps,
+                        "rx_errs_delta": link_errs,
+                        "tx_errs_delta": 0,
+                        "rx_drop_delta": eth0_drop,
+                        "tx_drop_delta": 0,
+                    }
+                ],
+                "interfaces_summary": {
+                    "link_errors_delta": link_errs,
+                    "drops_delta": drops,
+                },
+                "sockets": {
+                    "tcp": {
+                        "states": {"ESTABLISHED": 24, "CLOSE_WAIT": 2},
+                        "tx_queue_bytes": 1024,
+                        "rx_queue_bytes": 2048,
+                    },
+                    "udp": {},
+                },
+                "snmp": {
+                    "tcp": {"retrans_rate_pct": retrans_pct, "retrans_segs_delta": retrans_segs},
+                    "udp": {"rcvbuf_errors_delta": 0},
+                },
+                "softnet": {"dropped_delta": softnet_drop, "time_squeeze_delta": 0},
+            }
+
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "net.jsonl"
+            rows = [
+                _net_snap("2026-12-04T10:00:00+00:00"),
+                _net_snap("2026-12-04T10:01:00+00:00"),
+                _net_snap(
+                    "2026-12-04T10:02:00+00:00",
+                    status="PACKET_DROPS",
+                    is_issue=True,
+                    drops=18,
+                    retrans_pct=4.5,
+                    retrans_segs=20,
+                    softnet_drop=12,
+                    eth0_drop=18,
+                ),
+                _net_snap(
+                    "2026-12-04T10:03:00+00:00",
+                    status="LINK_ERRORS",
+                    is_issue=True,
+                    link_errs=4,
+                    drops=24,
+                    retrans_pct=6.0,
+                    retrans_segs=30,
+                    softnet_drop=16,
+                    eth0_drop=24,
+                ),
+            ]
+            p.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+            rep = si.diff_jsonl_logs(p)
+            self.assertEqual(rep["source_tool"], "sys-net-watch")
+            self.assertEqual(rep["verdict"]["status"], "DEGRADING")
+            self.assertTrue(rep["verdict"]["is_issue"])
+            reasons = " ".join(rep["verdict"]["reasons"])
+            self.assertIn("avg NIC drops rose", reasons)
+            self.assertIn("avg TCP retrans rate rose", reasons)
+            self.assertEqual(rep["recurring_offenders"]["net_ifaces"], [{"iface": "eth0", "snapshots": 2}])
+            txt = si.render_diff_text(rep)
+            self.assertIn("Source    : sys-net-watch", txt)
+            self.assertIn("Net-Iface: eth0(2)", txt)
+            self.assertIn("tcp_retrans_rate_pct", txt)
+
+    def test_sys_systemd_watch_diff_log_trend_and_units(self) -> None:
+        def _sysd_snap(
+            ts: str,
+            *,
+            status: str = "HEALTHY",
+            is_issue: bool = False,
+            mem_press: int = 0,
+            cpu_thr: int = 0,
+            thr_pct: float = 0.0,
+            j_kibs: float = 4.0,
+            prob_units: list[dict[str, object]] | None = None,
+        ) -> dict[str, object]:
+            return {
+                "version": "0.6.0",
+                "timestamp": ts,
+                "sample_sec": 1.0,
+                "samples": 2,
+                "verdict": {"status": status, "is_issue": is_issue},
+                "summary": {
+                    "units_memory_pressure": mem_press,
+                    "units_cpu_throttling": cpu_thr,
+                    "units_io_pressure": 0,
+                    "units_crash_loop": 0,
+                    "total_d_state_pids": 0,
+                    "total_zombie_pids": 0,
+                },
+                "journal": {"readable": True, "total_mib": 120.0, "growth_rate_kibs": j_kibs},
+                "problem_units": prob_units or [],
+                "top_memory": [{"unit": "docker.service", "memory_current_mib": 512.0}],
+                "top_cpu": [{"unit": "worker.service", "cpu_pct": 85.0, "cpu_throttled_pct": thr_pct}],
+                "top_io": [{"unit": "worker.service", "io_total_mibs": 12.5}],
+                "top_slices": [],
+            }
+
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "systemd.jsonl"
+            rows = [
+                _sysd_snap("2026-12-04T10:00:00+00:00"),
+                _sysd_snap("2026-12-04T10:01:00+00:00"),
+                _sysd_snap(
+                    "2026-12-04T10:02:00+00:00",
+                    status="CPU_THROTTLING",
+                    is_issue=True,
+                    cpu_thr=1,
+                    thr_pct=45.0,
+                    j_kibs=800.0,
+                    prob_units=[{"unit": "worker.service", "cpu_pct": 95.0, "cpu_throttled_pct": 45.0}],
+                ),
+                _sysd_snap(
+                    "2026-12-04T10:03:00+00:00",
+                    status="MEMORY_PRESSURE",
+                    is_issue=True,
+                    mem_press=1,
+                    cpu_thr=1,
+                    thr_pct=55.0,
+                    j_kibs=1024.0,
+                    prob_units=[{"unit": "worker.service", "cpu_pct": 98.0, "cpu_throttled_pct": 55.0}],
+                ),
+            ]
+            p.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+            rep = si.diff_jsonl_logs(p)
+            self.assertEqual(rep["source_tool"], "sys-systemd-watch")
+            self.assertEqual(rep["verdict"]["status"], "DEGRADING")
+            self.assertTrue(rep["verdict"]["is_issue"])
+            reasons = " ".join(rep["verdict"]["reasons"])
+            self.assertIn("avg throttled units rose", reasons)
+            self.assertIn("avg journal growth rose", reasons)
+            self.assertEqual(rep["recurring_offenders"]["systemd_units"], [{"unit": "worker.service", "snapshots": 2}])
+            txt = si.render_diff_text(rep)
+            self.assertIn("Source    : sys-systemd-watch", txt)
+            self.assertIn("Units    : worker.service(2)", txt)
+            self.assertIn("journal_growth_kibs", txt)
+
+    def test_append_jsonl_log_rotation_and_glob_diff(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            log_path = Path(td) / "investigate.jsonl"
+            for idx in range(6):
+                snap = self._make_snapshot(
+                    f"2026-12-04T10:0{idx}:00+00:00",
+                    bottleneck="IO_WAIT_SATURATION" if idx >= 4 else "NORMAL_OR_IDLE",
+                    productivity="THRASHING_LOW_EFFICIENCY" if idx >= 4 else "PRODUCTIVE_COMPUTE",
+                    is_issue=idx >= 4,
+                    dirty_gib=3.0 if idx >= 4 else 0.1,
+                    w_await_ms=150.0 if idx >= 4 else 1.0,
+                    util_pct=95.0 if idx >= 4 else 5.0,
+                )
+                # Force rotation roughly every entry by using a tight max_bytes cap.
+                si.append_jsonl_log(log_path, snap, max_bytes=320, keep=2)
+
+            self.assertTrue(log_path.is_file())
+            self.assertTrue((Path(td) / "investigate.1.jsonl").is_file())
+            self.assertTrue((Path(td) / "investigate.2.jsonl").is_file())
+            self.assertFalse((Path(td) / "investigate.3.jsonl").exists())
+
+            snaps, corrupt = si.load_jsonl_log(str(Path(td) / "investigate*.jsonl"))
+            self.assertEqual(corrupt, [])
+            self.assertEqual(len(snaps), 3)
+            self.assertEqual(
+                [s["timestamp"] for s in snaps],
+                [
+                    "2026-12-04T10:03:00+00:00",
+                    "2026-12-04T10:04:00+00:00",
+                    "2026-12-04T10:05:00+00:00",
+                ],
+            )
+            rep = si.diff_jsonl_logs(str(Path(td) / "investigate*.jsonl"))
+            self.assertEqual(rep["summary"]["snapshot_count"], 3)
+            self.assertEqual(rep["verdict"]["status"], "DEGRADING")
+
+            # keep=0 truncates previous file instead of creating .1.jsonl backups
+            trunc_path = Path(td) / "single.jsonl"
+            si.append_jsonl_log(trunc_path, self._make_snapshot("2026-12-04T10:00:00+00:00"), max_bytes=200, keep=0)
+            si.append_jsonl_log(trunc_path, self._make_snapshot("2026-12-04T10:01:00+00:00"), max_bytes=200, keep=0)
+            self.assertEqual(len(trunc_path.read_text(encoding="utf-8").splitlines()), 1)
+            self.assertFalse((Path(td) / "single.1.jsonl").exists())
+
 
 class TestCLIValidation(unittest.TestCase):
     def test_help(self) -> None:
@@ -1417,6 +1715,8 @@ class TestCLIValidation(unittest.TestCase):
             "--progress-check",
             "--no-statvfs",
             "--append-log",
+            "--log-max-mib",
+            "--log-keep",
             "--diff-log",
             "--diff-baseline",
             "--diff-window",
@@ -1433,6 +1733,9 @@ class TestCLIValidation(unittest.TestCase):
             ["--diff-log", "/tmp/a.jsonl", "--watch", "2"],
             ["--diff-log", "/tmp/a.jsonl", "--progress-check"],
             ["--diff-log", "/tmp/a.jsonl", "--append-log", "/tmp/b.jsonl"],
+            ["--log-max-mib", "5"],
+            ["--log-max-mib", "-1", "--append-log", "/tmp/b.jsonl"],
+            ["--log-keep", "-1", "--append-log", "/tmp/b.jsonl"],
         )
         for args in cases:
             r = subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, check=False)

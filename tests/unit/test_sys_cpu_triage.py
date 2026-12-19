@@ -1079,6 +1079,17 @@ class TestReapedChildAccountingAndForkStorm(unittest.TestCase):
         self.assertAlmostEqual(g["child_cpu_pct_total"], 200.0, places=1)
         self.assertAlmostEqual(g["sys_ratio"], 0.75, places=2)
 
+    def test_append_jsonl_log_rotation_and_cli_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "cpu.jsonl"
+            for i in range(3):
+                sct.append_jsonl_log(p, {"i": i, "pad": "x" * 40}, max_bytes=70, keep=2)
+            self.assertTrue(p.is_file())
+            self.assertTrue((Path(td) / "cpu.1.jsonl").is_file())
+            self.assertTrue((Path(td) / "cpu.2.jsonl").is_file())
+        self.assertEqual(sct.main(["--log-max-mib", "1"]), 1)
+        self.assertEqual(sct.main(["--log-keep", "-1"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

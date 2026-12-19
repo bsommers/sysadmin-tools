@@ -1033,11 +1033,39 @@ def investigate_crash(
     }
 
 
-def append_jsonl_log(path: str | Path, payload: dict[str, Any]) -> None:
+def _rotated_log_path(target: Path, index: int) -> Path:
+    if target.suffix:
+        return target.with_name(f"{target.stem}.{index}{target.suffix}")
+    return target.with_name(f"{target.name}.{index}")
+
+
+def append_jsonl_log(
+    path: str | Path,
+    payload: dict[str, Any],
+    max_bytes: int = 0,
+    keep: int = 5,
+) -> None:
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p, "a", encoding="utf-8") as f:
-        f.write(json.dumps(payload, sort_keys=True) + "\n")
+    encoded = (json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+    if max_bytes > 0 and p.exists():
+        try:
+            cur_size = p.stat().st_size
+        except FileNotFoundError:
+            cur_size = 0
+        if cur_size > 0 and cur_size + len(encoded) > max_bytes:
+            keep_n = max(0, keep)
+            if keep_n == 0:
+                p.unlink(missing_ok=True)
+            else:
+                _rotated_log_path(p, keep_n).unlink(missing_ok=True)
+                for idx in range(keep_n - 1, 0, -1):
+                    src = _rotated_log_path(p, idx)
+                    if src.exists():
+                        os.replace(src, _rotated_log_path(p, idx + 1))
+                os.replace(p, _rotated_log_path(p, 1))
+    with open(p, "ab") as f:
+        f.write(encoded)
 
 
 def render_text(report: dict[str, Any], show_steps: bool = False) -> str:
@@ -1271,6 +1299,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="Append one JSONL record to PATH per run.",
     )
     p.add_argument(
+        "--log-max-mib",
+        type=float,
+        default=0.0,
+        metavar="MIB",
+        help="Rotate --append-log file once appending would exceed MIB MiB (0 = unlimited, default: 0).",
+    )
+    p.add_argument(
+        "--log-keep",
+        type=int,
+        default=5,
+        metavar="N",
+        help="Number of rotated --append-log backups to retain when --log-max-mib > 0 (default: 5).",
+    )
+    p.add_argument(
         "--exit-on-issue",
         action="store_true",
         help="Exit with code 3 when an unclean crash/reset or fatal fault is detected.",
@@ -1289,6 +1331,12 @@ def validate_args(args: argparse.Namespace) -> str | None:
         return f"--tail-lines must be between 10 and 500 (got {args.tail_lines})"
     if not (0.5 <= args.journal_timeout <= 30.0):
         return f"--journal-timeout must be between 0.5 and 30.0 (got {args.journal_timeout})"
+    if not (0.0 <= args.log_max_mib <= 1048576.0):
+        return f"--log-max-mib must be between 0 and 1048576 (got {args.log_max_mib})"
+    if args.log_keep < 0:
+        return f"--log-keep N must be >= 0 (got {args.log_keep})"
+    if args.log_max_mib > 0 and not args.append_log:
+        return "--log-max-mib requires --append-log"
     return None
 
 
@@ -1310,7 +1358,12 @@ def main(argv: list[str] | None = None) -> int:
             verbose=args.verbose,
         )
         if args.append_log:
-            append_jsonl_log(args.append_log, report)
+            append_jsonl_log(
+                args.append_log,
+                report,
+                max_bytes=int(args.log_max_mib * 1024 * 1024) if args.log_max_mib > 0 else 0,
+                keep=args.log_keep,
+            )
 
         if args.json:
             sys.stdout.write(json.dumps(report, indent=2, sort_keys=True) + "\n")

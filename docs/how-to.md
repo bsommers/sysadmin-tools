@@ -116,7 +116,7 @@ sys-crash-triage --markdown --append-log /var/tmp/crash-triage.jsonl --exit-on-i
 
 ## Recipe 6: Set Up User `systemd` Timers + JSONL Telemetry & `--diff-log`
 
-Record periodic diagnostic snapshots on root storage so you always have pre-stall evidence when a spike occurs — and diff trends offline across rotated logs or `sys-mem-watch` telemetry with `sys-investigate --diff-log`.
+Record periodic diagnostic snapshots on root storage so you always have pre-stall evidence when a spike occurs — and diff trends offline across rotated logs or `sys-mem-watch` / `sys-cpu-triage` / `sys-net-watch` / `sys-systemd-watch` telemetry with `sys-investigate --diff-log`.
 
 Install any or all of the 3 packaged sampler pairs (`sys-investigate-sampler`, `sys-cpu-triage-sampler`, `sys-mem-watch-sampler`) from [`packaging/systemd/`](../packaging/systemd/README.md):
 
@@ -135,9 +135,10 @@ Query and trend-diff recorded telemetry:
 jq -c 'select(.verdict.is_issue) | {ts: .timestamp, bottleneck: .verdict.bottleneck, prod: .verdict.productivity, reasons: .verdict.reasons}' \
   ~/.local/state/sysadmin-tools/investigate.jsonl
 
-# Summarize trends across single files, rotated globs, or sys-mem-watch logs
+# Summarize trends across single files, rotated globs, or companion tool logs
 sys-investigate --diff-log ~/.local/state/sysadmin-tools/investigate.jsonl
 sys-investigate --diff-log "~/.local/state/sysadmin-tools/investigate*.jsonl" --diff-window 5 --exit-on-issue
+sys-investigate --diff-log ~/.local/state/sysadmin-tools/cpu-triage.jsonl --diff-window 5
 sys-investigate --diff-log ~/.local/state/sysadmin-tools/mem-watch.jsonl --diff-window 5
 
 # Compare an incident log against a healthy baseline log

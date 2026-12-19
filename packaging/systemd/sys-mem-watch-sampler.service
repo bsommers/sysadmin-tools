@@ -4,7 +4,7 @@ Description=sysadmin-tools periodic memory watch sampler
 [Service]
 Type=oneshot
 ExecStartPre=/usr/bin/mkdir -p %h/.local/state/sysadmin-tools
-ExecStart=%h/.local/bin/sys-mem-watch --interval 1 --watch 1 --append-log %h/.local/state/sysadmin-tools/mem-watch.jsonl
+ExecStart=%h/.local/bin/sys-mem-watch --interval 1 --watch 1 --append-log %h/.local/state/sysadmin-tools/mem-watch.jsonl --log-max-mib 10 --log-keep 5
 Nice=10
 IOSchedulingClass=best-effort
 TimeoutStartSec=30

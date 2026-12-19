@@ -1011,13 +1011,40 @@ def render_text(rep: dict[str, Any], markdown: bool = False) -> str:
     return "\n".join(lines)
 
 
-def append_jsonl_log(path: str | Path, rep: dict[str, Any]) -> None:
-    """Append a report as a compact JSONL line, creating parent directories."""
+def _rotated_log_path(target: Path, index: int) -> Path:
+    if target.suffix:
+        return target.with_name(f"{target.stem}.{index}{target.suffix}")
+    return target.with_name(f"{target.name}.{index}")
+
+
+def append_jsonl_log(
+    path: str | Path,
+    rep: dict[str, Any],
+    max_bytes: int = 0,
+    keep: int = 5,
+) -> None:
+    """Append a report as a compact JSONL line, rotating when max_bytes > 0 is exceeded."""
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    line = json.dumps(rep, sort_keys=True, separators=(",", ":")) + "\n"
-    with target.open("a", encoding="utf-8") as fh:
-        fh.write(line)
+    encoded = (json.dumps(rep, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+    if max_bytes > 0 and target.exists():
+        try:
+            cur_size = target.stat().st_size
+        except FileNotFoundError:
+            cur_size = 0
+        if cur_size > 0 and cur_size + len(encoded) > max_bytes:
+            keep_n = max(0, keep)
+            if keep_n == 0:
+                target.unlink(missing_ok=True)
+            else:
+                _rotated_log_path(target, keep_n).unlink(missing_ok=True)
+                for idx in range(keep_n - 1, 0, -1):
+                    src = _rotated_log_path(target, idx)
+                    if src.exists():
+                        os.replace(src, _rotated_log_path(target, idx + 1))
+                os.replace(target, _rotated_log_path(target, 1))
+    with target.open("ab") as fh:
+        fh.write(encoded)
 
 
 def parse_iface_args(raw_values: list[str] | None) -> list[str] | None:
@@ -1078,6 +1105,20 @@ def build_parser(default_interval: float = 1.0, default_top: int = 8) -> argpars
         help="Append report as a compact JSONL line to PATH (creates parent directories if needed)",
     )
     p.add_argument(
+        "--log-max-mib",
+        type=float,
+        default=0.0,
+        metavar="MIB",
+        help="Rotate --append-log file once appending would exceed MIB MiB (0 = unlimited, default: 0)",
+    )
+    p.add_argument(
+        "--log-keep",
+        type=int,
+        default=5,
+        metavar="N",
+        help="Number of rotated --append-log backups to retain when --log-max-mib > 0 (default: 5)",
+    )
+    p.add_argument(
         "--exit-on-issue",
         action="store_true",
         help="Exit with code 3 when verdict status is not HEALTHY",
@@ -1123,6 +1164,15 @@ def main(argv: list[str] | None = None) -> int:
     if not (1 <= args.top <= 100):
         print("error: --top must be between 1 and 100", file=sys.stderr)
         return 1
+    if not (0.0 <= args.log_max_mib <= 1048576.0):
+        print("error: --log-max-mib must be between 0 and 1048576", file=sys.stderr)
+        return 1
+    if args.log_keep < 0:
+        print("error: --log-keep N must be >= 0", file=sys.stderr)
+        return 1
+    if args.log_max_mib > 0 and args.append_log is None:
+        print("error: --log-max-mib requires --append-log", file=sys.stderr)
+        return 1
 
     try:
         iface_filter = parse_iface_args(args.iface)
@@ -1154,7 +1204,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.append_log:
         try:
-            append_jsonl_log(args.append_log, rep)
+            append_jsonl_log(
+                args.append_log,
+                rep,
+                max_bytes=int(args.log_max_mib * 1024 * 1024) if args.log_max_mib > 0 else 0,
+                keep=args.log_keep,
+            )
         except OSError as e:
             print(f"error: {e}", file=sys.stderr)
             return 1

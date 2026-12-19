@@ -108,7 +108,7 @@ fi
 
 ## 3. Append-Only JSONL Telemetry & Systemd User Timers
 
-All six telemetry CLIs (`sys-investigate`, `sys-mem-watch`, `sys-crash-triage`, `sys-net-watch`, `sys-systemd-watch`, and `sys-cpu-triage`) support `--append-log PATH`, writing one compact JSON object per line (each including `"version": "0.6.0"`) and creating parent directories automatically.
+All six telemetry CLIs (`sys-investigate`, `sys-mem-watch`, `sys-crash-triage`, `sys-net-watch`, `sys-systemd-watch`, and `sys-cpu-triage`) support `--append-log PATH` (with optional size-capped rotation via `--log-max-mib MIB` and `--log-keep N`), writing one compact JSON object per line (each including `"version": "0.6.0"`) and creating parent directories automatically.
 
 ### Querying & Diffing JSONL Logs (`jq` + `--diff-log`)
 
@@ -116,8 +116,9 @@ All six telemetry CLIs (`sys-investigate`, `sys-mem-watch`, `sys-crash-triage`, 
 # Find every recorded incident window in a JSONL telemetry log
 jq -c 'select(.verdict.is_issue == true) | {ts: .timestamp, b: .verdict.bottleneck, p: .verdict.productivity, dirty: .memory.dirty_gib}' ~/.local/state/sysadmin-tools/investigate.jsonl
 
-# Offline trend summary and sliding-window diff (supports multi-file globs and sys-mem-watch JSONL logs)
+# Offline trend summary and sliding-window diff (supports globs & all 5 telemetry watch/triage logs)
 sys-investigate --diff-log ~/.local/state/sysadmin-tools/investigate.jsonl --diff-window 5
+sys-investigate --diff-log ~/.local/state/sysadmin-tools/cpu-triage.jsonl --diff-window 5
 sys-investigate --diff-log ~/.local/state/sysadmin-tools/mem-watch.jsonl --diff-window 5
 ```
 
@@ -146,7 +147,7 @@ systemctl --user enable --now \
 systemctl --user list-timers 'sys-*-sampler.timer'
 ```
 
-> **Tip:** Pair these with a simple `logrotate` rule (or periodic truncation) for `~/.local/state/sysadmin-tools/*.jsonl` (note that `sys-investigate --diff-log` supports rotated multi-file globs like `'~/.local/state/sysadmin-tools/investigate*.jsonl'`), and run `./scripts/verify.sh` locally to mirror [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml).
+> **Tip:** The packaged sampler units automatically cap log disk usage via `--log-max-mib 10 --log-keep 5` (rotating to `<name>.1.jsonl`..`<name>.5.jsonl`, which `sys-investigate --diff-log` merges chronologically via globs like `'~/.local/state/sysadmin-tools/investigate*.jsonl'`). Run `./scripts/verify.sh` locally to mirror [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml).
 
 ---
 

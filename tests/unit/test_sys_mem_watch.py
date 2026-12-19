@@ -421,6 +421,17 @@ class TestCLIAndExitCodes(unittest.TestCase):
         self.assertIn("config:", buf_err.getvalue())
         self.assertEqual(json.loads(buf_out.getvalue())["verdict"]["status"], "HIGH_MEMORY_PRESSURE")
 
+    def test_append_jsonl_log_rotation_and_cli_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "mem.jsonl"
+            for i in range(3):
+                smw.append_jsonl_log(p, {"i": i, "pad": "x" * 40}, max_bytes=70, keep=2)
+            self.assertTrue(p.is_file())
+            self.assertTrue((Path(td) / "mem.1.jsonl").is_file())
+            self.assertTrue((Path(td) / "mem.2.jsonl").is_file())
+        self.assertEqual(smw.main(["--log-max-mib", "1"]), 1)
+        self.assertEqual(smw.main(["--log-keep", "-1"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

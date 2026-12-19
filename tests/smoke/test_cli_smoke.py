@@ -299,6 +299,37 @@ class TestCLISmoke(unittest.TestCase):
                 {"STABLE_HEALTHY", "RECOVERING", "DEGRADING", "PERSISTENT_ISSUE", "INTERMITTENT_ISSUES"},
             )
 
+    def test_diff_log_cross_tool_live_snapshots(self) -> None:
+        tools_dir = REPO_ROOT / "src" / "sysadmin_tools"
+        specs = (
+            ("sys-cpu-triage", tools_dir / "sys_cpu_triage.py", ["--interval", "0.2", "--watch", "2", "--no-file-stat"]),
+            ("sys-net-watch", tools_dir / "sys_net_watch.py", ["--interval", "0.2", "--samples", "2"]),
+            ("sys-systemd-watch", tools_dir / "sys_systemd_watch.py", ["--interval", "0.2", "--samples", "2"]),
+        )
+        with tempfile.TemporaryDirectory() as td:
+            for expected_tool, script_path, base_args in specs:
+                log_file = Path(td) / f"{expected_tool}.jsonl"
+                runs = 1 if "--watch" in base_args else 2
+                for _ in range(runs):
+                    r_rec = subprocess.run(
+                        [sys.executable, str(script_path), *base_args, "--append-log", str(log_file)],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertEqual(r_rec.returncode, 0, msg=f"{expected_tool} stderr={r_rec.stderr}")
+
+                r_diff = subprocess.run(
+                    [sys.executable, str(SCRIPT), "--diff-log", str(log_file), "--json"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(r_diff.returncode, 0, msg=f"{expected_tool} diff stderr={r_diff.stderr}")
+                data = json.loads(r_diff.stdout)
+                self.assertEqual(data["source_tool"], expected_tool)
+                self.assertEqual(data["summary"]["snapshot_count"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

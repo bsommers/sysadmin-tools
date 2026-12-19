@@ -26,7 +26,7 @@ All eight CLIs are **100% self-contained Python 3.10+ standard-library scripts**
 
 | Icon | CLI | Purpose | User's Guide |
 | :---: | :--- | :--- | :--- |
-| <img src="docs/assets/icons/icon-investigate.svg" width="32" height="32" alt="sys-investigate icon" /> | **`sys-investigate`** | Live two-snapshot CPU/load/PSI/disk/NVMe-thermal investigator, productivity classifier, mount & cgroup attribution, `--progress-check`, `--diagnose-pid`, and offline `--diff-log` JSONL trend differ (glob & `sys-mem-watch` aware) | [Ch. 2: Live System Investigation](docs/user-guide/02-live-system-investigation.md) |
+| <img src="docs/assets/icons/icon-investigate.svg" width="32" height="32" alt="sys-investigate icon" /> | **`sys-investigate`** | Live two-snapshot CPU/load/PSI/disk/NVMe-thermal investigator, productivity classifier, mount & cgroup attribution, `--progress-check`, `--diagnose-pid`, and offline `--diff-log` JSONL trend differ (glob & cross-tool aware) | [Ch. 2: Live System Investigation](docs/user-guide/02-live-system-investigation.md) |
 | <img src="docs/assets/icons/icon-cpu-triage.svg" width="32" height="32" alt="sys-cpu-triage icon" /> | **`sys-cpu-triage`** | Groups active CPU consumers by normalized workload & batch launcher (`xargs`/`parallel`/`make`/`cargo`), inspects mount-safe log/file growth & turnover, reads CPU/NVMe thermals, and classifies workload productivity | [Ch. 8: CPU Workload Triage](docs/user-guide/08-cpu-workload-triage.md) |
 | <img src="docs/assets/icons/icon-io-guard.svg" width="32" height="32" alt="sys-io-guard icon" /> | **`sys-io-guard`** | Per-disk `fcntl.flock` build serializer (locks stored on tmpfs/root) with `CARGO_BUILD_JOBS` cap and `nice` throttling to prevent SSD writeback collapse | [Ch. 3: Preventing I/O Storms](docs/user-guide/03-preventing-io-storms.md) |
 | <img src="docs/assets/icons/icon-mem-watch.svg" width="32" height="32" alt="sys-mem-watch icon" /> | **`sys-mem-watch`** | Pure `/proc` two-snapshot RSS/swap growth, reclaim/PSI, and OOM-risk investigator with fastest-grower tracking and 5-status classifier | [Ch. 4: Memory & Disk Auditing](docs/user-guide/04-memory-and-disk-auditing.md) |
@@ -80,9 +80,10 @@ sys-investigate --diagnose-pid 12345 --interval 2
 sys-cpu-triage --interval 2 --markdown
 sys-cpu-triage --watch 3 --interval 2 --no-file-stat --exit-on-issue
 
-# Diff trends across recorded --append-log JSONL telemetry offline (supports globs & sys-mem-watch logs)
+# Diff trends across recorded --append-log JSONL telemetry offline (supports globs & all 5 sampler/watch tools)
 sys-investigate --diff-log ~/.local/state/sysadmin-tools/investigate.jsonl --diff-window 5
 sys-investigate --diff-log "~/.local/state/sysadmin-tools/mem-watch*.jsonl" --diff-window 5
+sys-investigate --diff-log ~/.local/state/sysadmin-tools/cpu-triage.jsonl --diff-window 5
 sys-investigate --diff-log after.jsonl --diff-baseline before.jsonl --json
 
 # Serialize concurrent Rust/C++ builds per physical SSD
