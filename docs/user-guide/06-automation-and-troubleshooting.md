@@ -108,7 +108,7 @@ fi
 
 ## 3. Append-Only JSONL Telemetry & Systemd User Timers
 
-All six telemetry CLIs (`sys-investigate`, `sys-mem-watch`, `sys-crash-triage`, `sys-net-watch`, `sys-systemd-watch`, and `sys-cpu-triage`) support `--append-log PATH` (with optional size-capped rotation via `--log-max-mib MIB` and `--log-keep N`), writing one compact JSON object per line (each including `"version": "0.6.0"`) and creating parent directories automatically.
+All six telemetry CLIs (`sys-investigate`, `sys-mem-watch`, `sys-crash-triage`, `sys-net-watch`, `sys-systemd-watch`, and `sys-cpu-triage`) support `--append-log PATH` (with optional size-capped rotation via `--log-max-mib MIB` and `--log-keep N`), writing one compact JSON object per line (each including `"version": "0.7.0"`) and creating parent directories automatically.
 
 ### Querying & Diffing JSONL Logs (`jq` + `--diff-log`)
 

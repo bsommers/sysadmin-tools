@@ -2,7 +2,7 @@
 
 [← Back to Project README](../README.md) · [Live Showcase](https://bsommers.github.io/sysadmin-tools/)
 
-Complete technical documentation for **`sysadmin-tools` v0.6.0** — eight standalone, zero-dependency Python 3.10+ Linux diagnostic and workload-guard CLIs (`sys-investigate`, `sys-io-guard`, `sys-mem-watch`, `sys-disk-hogs`, `sys-crash-triage`, `sys-net-watch`, `sys-systemd-watch`, and `sys-cpu-triage`) designed to stay responsive during severe CPU, memory, network, and storage stalls.
+Complete technical documentation for **`sysadmin-tools` v0.7.0** — eight standalone, zero-dependency Python 3.10+ Linux diagnostic and workload-guard CLIs (`sys-investigate`, `sys-io-guard`, `sys-mem-watch`, `sys-disk-hogs`, `sys-crash-triage`, `sys-net-watch`, `sys-systemd-watch`, and `sys-cpu-triage`) designed to stay responsive during severe CPU, memory, network, and storage stalls.
 
 ## Documentation Index
 
@@ -48,7 +48,7 @@ Complete technical documentation for **`sysadmin-tools` v0.6.0** — eight stand
 ### Developers & Maintainers
 1. [Purpose & Engineering Principles](purpose.md) — internalize the 6 non-negotiable invariants before modifying code.
 2. [Architecture & Subsystem Internals](architecture.md) — study the two-snapshot engine, deterministic classifiers, and JSON/JSONL schema contracts.
-3. [As-Built Buildspec](BUILDSPEC.md) & [Engineering Notes](NOTES.md) — review known kernel/procfs gotchas and run `./scripts/verify.sh` (206 tests: syntax, 171 unit, 35 smoke).
+3. [As-Built Buildspec](BUILDSPEC.md) & [Engineering Notes](NOTES.md) — review known kernel/procfs gotchas and run `./scripts/verify.sh` (224 tests: syntax, 188 unit, 36 smoke).
 
 ---
 

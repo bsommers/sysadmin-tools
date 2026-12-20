@@ -168,7 +168,7 @@ sys-systemd-watch --unit docker --exit-on-issue --markdown
 Run the same zero-dependency verification suite locally that runs in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml):
 
 ```bash
-# Full 3-stage verification: syntax (py_compile) + unit (171 tests) + smoke (35 tests) = 206 tests
+# Full 3-stage verification: syntax (py_compile) + unit (188 tests) + smoke (36 tests) = 224 tests
 ./scripts/verify.sh
 
 # Fast inner loop (syntax + unit tests only)

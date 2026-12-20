@@ -1006,10 +1006,10 @@ class TestDiffLog(unittest.TestCase):
         }
 
     def test_version_constant_and_cli_flag(self) -> None:
-        self.assertEqual(si.VERSION, "0.6.0")
+        self.assertEqual(si.VERSION, "0.7.0")
         r = subprocess.run([sys.executable, str(SCRIPT), "--version"], capture_output=True, text=True, check=False)
         self.assertEqual(r.returncode, 0)
-        self.assertIn("0.6.0", r.stdout)
+        self.assertIn("0.7.0", r.stdout)
 
     def test_load_jsonl_log_skips_blanks_and_records_corrupt_lines(self) -> None:
         with tempfile.TemporaryDirectory() as td:

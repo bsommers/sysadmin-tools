@@ -500,7 +500,7 @@ class TestCLIAndExitCodes(unittest.TestCase):
             self.assertEqual(len(raw_lines), 2)
             self.assertEqual(raw_lines[0], json.dumps(rep1, sort_keys=True, separators=(",", ":")))
             self.assertEqual(raw_lines[1], json.dumps(rep2, sort_keys=True, separators=(",", ":")))
-            self.assertEqual(json.loads(raw_lines[0])["version"], "0.6.0")
+            self.assertEqual(json.loads(raw_lines[0])["version"], "0.7.0")
 
     def test_cli_append_log_nested_dir_and_error(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -530,7 +530,7 @@ class TestCLIAndExitCodes(unittest.TestCase):
             lines = log_path.read_text(encoding="utf-8").splitlines()
             self.assertEqual(len(lines), 1)
             entry = json.loads(lines[0])
-            self.assertEqual(entry["version"], "0.6.0")
+            self.assertEqual(entry["version"], "0.7.0")
             self.assertEqual(entry["verdict"]["status"], "HEALTHY")
 
             # Passing an existing directory as --append-log triggers OSError -> exit 1

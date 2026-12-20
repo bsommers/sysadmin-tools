@@ -102,7 +102,7 @@ class TestCpuTriageSmoke(unittest.TestCase):
             check=False,
         )
         self.assertEqual(r.returncode, 0, msg=r.stderr)
-        self.assertIn("sys-cpu-triage 0.6.0", r.stdout)
+        self.assertIn("sys-cpu-triage 0.7.0", r.stdout)
 
     def test_live_append_log_nested_path(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -129,7 +129,7 @@ class TestCpuTriageSmoke(unittest.TestCase):
             self.assertEqual(len(lines), 1)
             entry = json.loads(lines[0])
             self.assertEqual(lines[0], json.dumps(entry, sort_keys=True, separators=(",", ":")))
-            self.assertEqual(entry["version"], "0.6.0")
+            self.assertEqual(entry["version"], "0.7.0")
             self.assertIn("verdict", entry)
             self.assertIn("workloads", entry)
 

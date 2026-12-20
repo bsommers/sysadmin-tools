@@ -78,7 +78,7 @@ sys-investigate [--interval INTERVAL] [--top TOP] [--json | --markdown]
 | `--diagnose-pid PID` | positive int | off | Run targeted two-snapshot diagnosis of `PID` and its descendant process subtree |
 | `--exit-on-issue` | flag | off | Exit with code `3` when verdict `is_issue` is `True` (or log trend degrades in `--diff-log` mode) |
 | `--verbose` | flag | off | Print effective configuration to `stderr` |
-| `--version` | flag | off | Print `sys-investigate 0.6.0` and exit |
+| `--version` | flag | off | Print `sys-investigate 0.7.0` and exit |
 
 ---
 
@@ -105,9 +105,9 @@ sys-io-guard [--path DIR] [--lock-key NAME] [--lock-dir DIR] [--timeout SEC]
 | `--env KEY=VAL` | repeatable | none | Extra environment variable override passed to child process |
 | `--status` | flag | off | Probe `*.lock` files in lock dir to show active vs idle locks and holder metadata (mutually exclusive with `--dry-run`) |
 | `--dry-run` | flag | off | Print resolved device, lock file, env overrides, and command without locking or executing |
-| `--json` | flag | off | Emit deterministic JSON (`sort_keys=True`, includes `"version": "0.6.0"`) for `--status` or `--dry-run` only |
+| `--json` | flag | off | Emit deterministic JSON (`sort_keys=True`, includes `"version": "0.7.0"`) for `--status` or `--dry-run` only |
 | `--verbose` | flag | off | Log wait duration, resolved device, lock file, and env overrides to `stderr` |
-| `--version` | flag | off | Print `sys-io-guard 0.6.0` and exit |
+| `--version` | flag | off | Print `sys-io-guard 0.7.0` and exit |
 
 ---
 
@@ -131,7 +131,7 @@ sys-mem-watch [--interval INTERVAL] [--top TOP] [--json | --markdown]
 | `--append-log PATH` | file path | off | Append each report as a compact JSONL line to `PATH` (creates parent dirs) |
 | `--exit-on-issue` | flag | off | Exit with code `3` when verdict status is not `HEALTHY` |
 | `--verbose` | flag | off | Print effective configuration to `stderr` |
-| `--version` | flag | off | Print `sys-mem-watch 0.6.0` and exit |
+| `--version` | flag | off | Print `sys-mem-watch 0.7.0` and exit |
 
 ---
 
@@ -159,7 +159,7 @@ sys-disk-hogs [--top TOP] [--depth DEPTH] [--min-mib MIN_MIB]
 | `--json` | flag | off | Emit deterministic JSON (`sort_keys=True`) to `stdout` (mutually exclusive with `--markdown`) |
 | `--markdown` | flag | off | Emit Markdown report to `stdout` (mutually exclusive with `--json`) |
 | `--verbose` | flag | off | Print effective configuration to `stderr` |
-| `--version` | flag | off | Print `sys-disk-hogs 0.6.0` and exit |
+| `--version` | flag | off | Print `sys-disk-hogs 0.7.0` and exit |
 
 ---
 
@@ -188,7 +188,7 @@ sys-crash-triage [--boot BOOT] [--boots-history BOOTS_HISTORY]
 | `--append-log PATH` | file path | off | Append one JSONL record to `PATH` per run (creates parent dirs) |
 | `--exit-on-issue` | flag | off | Exit with code `3` when an unclean crash/reset or fatal fault is detected |
 | `--verbose` | flag | off | Print diagnostic warnings to `stderr` |
-| `--version` | flag | off | Print `sys-crash-triage 0.6.0` and exit |
+| `--version` | flag | off | Print `sys-crash-triage 0.7.0` and exit |
 
 ---
 
@@ -213,7 +213,7 @@ sys-net-watch [--interval INTERVAL] [--samples N] [--iface IFACE] [--top TOP]
 | `--append-log PATH` | file path | off | Append one JSONL record to `PATH` per run (creates parent dirs) |
 | `--exit-on-issue` | flag | off | Exit with code `3` when verdict status is not `HEALTHY` |
 | `--verbose` | flag | off | Print effective configuration to `stderr` |
-| `--version` | flag | off | Print `sys-net-watch 0.6.0` and exit |
+| `--version` | flag | off | Print `sys-net-watch 0.7.0` and exit |
 
 ---
 
@@ -240,7 +240,7 @@ sys-systemd-watch [--interval INTERVAL] [--samples N] [--top TOP]
 | `--append-log PATH` | file path | off | Append one JSONL record to `PATH` per run (creates parent dirs) |
 | `--exit-on-issue` | flag | off | Exit with code `3` when verdict status is not `HEALTHY` |
 | `--verbose` | flag | off | Print effective configuration to `stderr` |
-| `--version` | flag | off | Print `sys-systemd-watch 0.6.0` and exit |
+| `--version` | flag | off | Print `sys-systemd-watch 0.7.0` and exit |
 
 ### 3.8 `sys-cpu-triage`
 
@@ -265,7 +265,7 @@ sys-cpu-triage [--interval SEC] [--top N] [--min-cpu PCT]
 | `--append-log PATH` | file path | off | Append each report as a compact JSONL line to `PATH` (creates parent dirs) |
 | `--exit-on-issue` | flag | off | Exit with code `3` when an issue is detected |
 | `--verbose` | flag | off | Print effective configuration to `stderr` |
-| `--version` | flag | off | Print `sys-cpu-triage 0.6.0` and exit |
+| `--version` | flag | off | Print `sys-cpu-triage 0.7.0` and exit |
 
 ## 4. Environment Variables
 

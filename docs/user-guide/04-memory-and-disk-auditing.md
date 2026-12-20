@@ -39,7 +39,7 @@ sys-mem-watch --markdown
 | `--append-log PATH` | file path | — | Append compact JSONL record per sample. |
 | `--exit-on-issue` | flag | — | Exit `3` when verdict `status != "HEALTHY"`. |
 | `--verbose` | flag | — | Print effective config to `stderr`. |
-| `--version` | flag | — | Print `sys-mem-watch 0.6.0` and exit. |
+| `--version` | flag | — | Print `sys-mem-watch 0.7.0` and exit. |
 
 **Exit codes:** `0` healthy/ok, `1` validation/runtime error, `2` usage error, `3` non-`HEALTHY` verdict with `--exit-on-issue`.
 
@@ -129,7 +129,7 @@ sys-disk-hogs /mnt/data --cross-mounts --verbose
 | `--json` | mutually exclusive with `--markdown` | Emit deterministic JSON (`sort_keys=True`). |
 | `--markdown` | mutually exclusive with `--json` | Emit Markdown report. |
 | `--verbose` | flag | Print effective configuration to `stderr`. |
-| `--version` | flag | Print `sys-disk-hogs 0.6.0` and exit. |
+| `--version` | flag | Print `sys-disk-hogs 0.7.0` and exit. |
 
 **Exit codes:** `0` ok, `1` validation error or missing/unreadable root path, `2` usage error.
 

@@ -210,7 +210,7 @@ class TestSyntheticTreeScan(unittest.TestCase):
             os.link(f1, f2)
 
             rep = dh.scan_paths([str(root)], min_mib=0.0, min_file_mib=1.0, no_statvfs=True)
-            self.assertEqual(rep["version"], "0.6.0")
+            self.assertEqual(rep["version"], "0.7.0")
             self.assertEqual(rep["summary"]["total_bytes"], 5 * mib)
             self.assertEqual(rep["summary"]["files"], 1)
             self.assertEqual(rep["summary"]["deduped_hardlinks"], 1)
@@ -421,7 +421,7 @@ class TestCLIValidation(unittest.TestCase):
             self.assertEqual(r.returncode, 0, msg=r.stderr)
             self.assertIn("config:", r.stderr)
             data = json.loads(r.stdout)
-            self.assertEqual(data["version"], "0.6.0")
+            self.assertEqual(data["version"], "0.7.0")
             self.assertEqual(data["summary"]["files"], 0)
             self.assertEqual(data["summary"]["dirs"], 1)
 
@@ -429,7 +429,7 @@ class TestCLIValidation(unittest.TestCase):
     def test_version_flag(self) -> None:
         r = subprocess.run([sys.executable, str(SCRIPT), "--version"], capture_output=True, text=True, check=False)
         self.assertEqual(r.returncode, 0, msg=r.stderr)
-        self.assertEqual(r.stdout.strip(), "sys-disk-hogs 0.6.0")
+        self.assertEqual(r.stdout.strip(), "sys-disk-hogs 0.7.0")
 
 
 if __name__ == "__main__":

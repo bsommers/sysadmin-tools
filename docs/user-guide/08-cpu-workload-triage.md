@@ -58,7 +58,7 @@ sys-cpu-triage --watch 5 --interval 2 --no-file-stat --append-log /var/tmp/sys-c
 | `--append-log PATH` | file path | — | Append each report as a compact JSONL line to `PATH` (creates parent dirs automatically). |
 | `--exit-on-issue` | flag | — | Exit with code `3` when an issue (`SUSPICIOUS`, `THRASHING`, `STALLED`, or I/O/memory saturation) is detected. |
 | `--verbose` | flag | — | Print effective configuration to `stderr`. |
-| `--version` | flag | — | Print `sys-cpu-triage 0.6.0` and exit. |
+| `--version` | flag | — | Print `sys-cpu-triage 0.7.0` and exit. |
 
 **Exit codes:** `0` ok / healthy, `1` validation or OS/runtime error, `2` `argparse` usage error, `3` issue detected with `--exit-on-issue`, `130` interrupted (`SIGINT` / Ctrl-C).
 
@@ -174,7 +174,7 @@ Top-level JSON keys: `cpu_pct`, `cpu_temps`, `disks`, `gpus`, `load`, `memory`, 
     "productivity": "PRODUCTIVE_COMPUTE",
     "summary": "Productive CPU compute (91.4% busy, 16 runnable on 16 cores)."
   },
-  "version": "0.6.0",
+  "version": "0.7.0",
   "workloads": [
     {
       "cores_equiv": 14.62,

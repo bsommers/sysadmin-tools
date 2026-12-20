@@ -1,6 +1,6 @@
 [← Back to Project README](../../README.md)
 
-# sysadmin-tools User's Guide (v0.6.0)
+# sysadmin-tools User's Guide (v0.7.0)
 
 Welcome to the operator manual for **sysadmin-tools** — eight zero-dependency, standalone Linux diagnostic and workload-guard CLIs written in Python 3.10+ stdlib only. Every hot-path diagnostic reads `/proc` and `/sys` directly without shelling out, and every binary installs as an independent copy on your root filesystem so diagnostics keep working even when secondary NVMe or data mounts are 99%+ saturated.
 
@@ -12,7 +12,7 @@ Welcome to the operator manual for **sysadmin-tools** — eight zero-dependency,
 
 | Chapter | Topic | Primary Tools |
 |---|---|---|
-| [Chapter 1: Getting Started](01-getting-started.md) | Prerequisites, root-NVMe installation, 206-test local verification, and a first-run tour of all 8 CLIs | `install.sh`, `verify.sh`, all 8 CLIs |
+| [Chapter 1: Getting Started](01-getting-started.md) | Prerequisites, root-NVMe installation, 224-test local verification, and a first-run tour of all 8 CLIs | `install.sh`, `verify.sh`, all 8 CLIs |
 | [Chapter 2: Live System Investigation](02-live-system-investigation.md) | Diagnosing load spikes, `D`-state threads, disk/NVMe thermal stalls, mount & cgroup attribution, `--progress-check`, `--diagnose-pid`, and offline `--diff-log` trending | `sys-investigate` |
 | [Chapter 3: Preventing I/O Storms](03-preventing-io-storms.md) | Serializing heavy Rust/C++ builds per physical disk via tmpfs `flock`, Cargo job caps, `nice` throttling, `--dry-run`, and `--status` | `sys-io-guard` |
 | [Chapter 4: Memory & Disk Auditing](04-memory-and-disk-auditing.md) | Tracking RSS/swap growth, reclaim pressure, and OOM risk; auditing workspace disk hogs and reclaimable caches safely | `sys-mem-watch`, `sys-disk-hogs` |
@@ -39,7 +39,7 @@ Welcome to the operator manual for **sysadmin-tools** — eight zero-dependency,
 | **The machine just rebooted unexpectedly or hard-locked** | `sys-crash-triage --show-steps` | Builds boot downtime timeline, decodes AMD `S5_RESET_STATUS` (`0xCF9`, `sync_flood`, `thermal_trip`, etc.), detects NUL-byte log gaps and crash signatures, and audits `kdump`/`pstore`. |
 | **Network feels lossy, TCP connections stall, or `CLOSE_WAIT` / softnet drops grow** | `sys-net-watch --interval 1 --samples 2` | Measures NIC link/drop deltas, IPv4/IPv6 TCP & UDP socket state/queue pressure, SNMP retransmit rates, and per-CPU `softnet_stat` drops. |
 | **A systemd service is OOMing, CFS-throttled, crash-looping, or flooding journald** | `sys-systemd-watch --interval 1 --samples 2` | Monitors `/sys/fs/cgroup` v2 memory/CPU/IO pressure, rapid PID churn (`*.service`), and journal directory byte-growth bursts with zero `systemctl` calls. |
-| **Need machine-readable telemetry for alerting or cron/systemd timers** | `<tool> --exit-on-issue --json` | Emits deterministic JSON (`sort_keys=True`, `"version": "0.6.0"`) and exits `3` on detected issues (with `--append-log` JSONL across all 6 telemetry CLIs). |
+| **Need machine-readable telemetry for alerting or cron/systemd timers** | `<tool> --exit-on-issue --json` | Emits deterministic JSON (`sort_keys=True`, `"version": "0.7.0"`) and exits `3` on detected issues (with `--append-log` JSONL across all 6 telemetry CLIs). |
 
 ---
 

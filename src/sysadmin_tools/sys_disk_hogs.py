@@ -29,7 +29,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 
 MIB = 1024.0 * 1024.0
 GIB = 1024.0 * 1024.0 * 1024.0
