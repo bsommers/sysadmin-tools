@@ -36,7 +36,7 @@ from typing import Any
 
 # Pure-procfs implementation: avoids fork/exec and disk I/O during severe stalls.
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 
 SECTOR_BYTES = 512
 CLK_TCK = os.sysconf(os.sysconf_names["SC_CLK_TCK"]) if hasattr(os, "sysconf") else 100

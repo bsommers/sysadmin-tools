@@ -4,10 +4,11 @@ All notable changes to `sysadmin-tools` are documented in this file.
 
 The format adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [v0.8.0] - 2026-12-19
 
 ### Added
 - **`sys-investigate --diff-log` support for `sys-crash-triage` JSONL boot-history logs**: auto-detects crash records (`transition` + `hardware_reset` + `unclean_evidence`), tracks unclean-reboot / hardware-reset / kernel-change shares, fatal and context signature category counts, downtime, and EDAC CE/UE; classifies `DEGRADING` / `PERSISTENT_ISSUE` trends with crash-specific reasons and recommendations; and reports recurring fatal signature categories and reset classes (`Fatal-Sig`, `Resets`) in text/Markdown/JSON output.
+- **Version & Showcase Sync (`v0.8.0`)**: bumped package and CLI `--version` / JSON `"version"` metadata to `0.8.0`, updated docs/badges/SVG hero banner, and expanded verified test coverage to **227 tests** (`191` unit, `36` smoke via `./scripts/verify.sh`).
 
 ## [v0.7.0] - 2026-12-19
 

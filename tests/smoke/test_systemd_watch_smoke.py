@@ -53,7 +53,7 @@ class TestSystemdWatchSmoke(unittest.TestCase):
             "top_slices",
         ):
             self.assertIn(key, data)
-        self.assertEqual(data["version"], "0.7.0")
+        self.assertEqual(data["version"], "0.8.0")
         self.assertEqual(data["samples"], 2)
         self.assertIn(data["verdict"]["status"], VALID_STATUSES)
         self.assertEqual(data["verdict"]["is_issue"], data["verdict"]["status"] != "HEALTHY")
@@ -97,7 +97,7 @@ class TestSystemdWatchSmoke(unittest.TestCase):
             check=False,
         )
         self.assertEqual(r.returncode, 0, msg=r.stderr)
-        self.assertIn("0.7.0", r.stdout)
+        self.assertIn("0.8.0", r.stdout)
 
     def test_live_append_log(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -123,7 +123,7 @@ class TestSystemdWatchSmoke(unittest.TestCase):
             lines = log_path.read_text(encoding="utf-8").splitlines()
             self.assertEqual(len(lines), 1)
             entry = json.loads(lines[0])
-            self.assertEqual(entry["version"], "0.7.0")
+            self.assertEqual(entry["version"], "0.8.0")
             self.assertIn("verdict", entry)
 
             bad_dir = Path(td) / "existing_dir"

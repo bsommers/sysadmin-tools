@@ -2,7 +2,7 @@
 
 # Chapter 1: Getting Started
 
-This chapter covers runtime prerequisites, root-NVMe installation, local verification across all 224 tests, and a quick first-run tour of all eight `sysadmin-tools` CLIs.
+This chapter covers runtime prerequisites, root-NVMe installation, local verification across all 227 tests, and a quick first-run tour of all eight `sysadmin-tools` CLIs.
 
 ---
 
@@ -73,7 +73,7 @@ Why this matters during an incident:
 Run the composable local verification suite before relying on installed tools or after any local edit:
 
 ```bash
-# Run all stages: syntax + unit + smoke (224 tests total)
+# Run all stages: syntax + unit + smoke (227 tests total)
 ./scripts/verify.sh
 ```
 
@@ -82,9 +82,9 @@ Run the composable local verification suite before relying on installed tools or
 | Stage | What It Checks | Verified Coverage |
 |---|---|---|
 | `syntax` | `python3 -m py_compile` on `src/sysadmin_tools/*.py`, `tests/unit/test_*.py`, `tests/smoke/test_*.py` | All source and test files |
-| `unit` | Offline deterministic unit & CLI error-path tests in `tests/unit/` | **188 tests** |
+| `unit` | Offline deterministic unit & CLI error-path tests in `tests/unit/` | **191 tests** |
 | `smoke` | Live end-to-end smoke tests against real Linux `/proc`, `/sys`, and filesystems in `tests/smoke/` | **36 tests** |
-| **Total** | Full suite (`./scripts/verify.sh`) | **224 tests** |
+| **Total** | Full suite (`./scripts/verify.sh`) | **227 tests** |
 
 ### Targeted Verification Flags
 

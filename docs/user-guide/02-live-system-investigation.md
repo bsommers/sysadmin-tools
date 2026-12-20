@@ -72,7 +72,7 @@ sys-investigate --markdown
 | `--diff-window N` | integer `>= 1` | — | Compare the last `N` snapshots against the prior `N` snapshots (or last `N` of `--diff-baseline`). |
 | `--exit-on-issue` | flag | — | Exit with code `3` when `verdict.is_issue` is `true` (last run in `--watch` mode, or degrading/persistent trend in `--diff-log` mode). |
 | `--verbose` | flag | — | Print effective configuration to `stderr`. |
-| `--version` | flag | — | Print `sys-investigate 0.7.0` and exit. |
+| `--version` | flag | — | Print `sys-investigate 0.8.0` and exit. |
 
 **Exit codes:** `0` healthy / ok (or Ctrl-C), `1` validation / missing-PID / runtime error, `2` CLI usage error, `3` issue detected with `--exit-on-issue`.
 

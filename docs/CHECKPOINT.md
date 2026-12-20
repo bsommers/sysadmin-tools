@@ -1,19 +1,15 @@
-# Checkpoint — sysadmin-tools — 2026-12-19
+# Checkpoint — sysadmin-tools Release v0.8.0 — 2026-12-19
 
-**Status:** `v0.7.0` released (tag `v0.7.0` at `04b9f81`; GitHub Pages verified serving v0.7.0). Post-release work is accumulating under `## [Unreleased]` in `CHANGELOG.md`.
+**Status:** `v0.8.0` prepared locally (release commit + annotated tag `v0.8.0`); NOT yet pushed. Previous release `v0.7.0` at `04b9f81`.
 
-## Done since v0.7.0
-- `sys-investigate --diff-log` now supports `sys-crash-triage` JSONL boot-history logs (`src/sysadmin_tools/sys_investigate.py`):
-  - Detection via `transition` + `hardware_reset` + `unclean_evidence` keys (`_detect_log_source_tool`).
-  - `_CRASH_DIFF_METRICS`: `unclean_pct`, `hw_reset_pct`, `fatal_categories`, `context_categories`, `kernel_change_pct`, `downtime_sec`, `edac_ce`, `edac_ue`.
-  - Crash-specific degradation signals/recommendations in `classify_log_trend`; `Fatal-Sig` / `Resets` recurring offenders in `render_diff_text`.
-  - 3 new unit tests in `tests/unit/test_sys_investigate.py`; docs (`CHANGELOG.md`, `docs/how-to.md`, `docs/running.md`, `docs/BUILDSPEC.md` §6) updated.
-- Verified: `./scripts/verify.sh` all stages PASS; end-to-end run against real `sys-crash-triage --append-log` output.
+## Included in v0.8.0
+- `80a28ec` feat(investigate): `sys-investigate --diff-log` support for `sys-crash-triage` JSONL boot-history logs (unclean/hardware-reset/kernel-change shares, signature categories, downtime, EDAC; `Fatal-Sig` / `Resets` offenders).
+- Version bump `0.7.0` -> `0.8.0` across `pyproject.toml`, package + 8 CLIs, tests, docs, regenerated `docs/assets/logo.{svg,png}`; `CHANGELOG.md` promoted to `[v0.8.0]`.
+- Verified: `./scripts/verify.sh` PASS (227 tests: 191 unit, 36 smoke); `./scripts/install.sh --dry-run` OK.
 
-## Notes
-- Degradation thresholds for crash logs are heuristic (modelled on net/systemd ones); revisit with real multi-boot logs.
-- `hw_reset_pct` treats every `reset_class` except `NONE`, `SOFTWARE_SHUTDOWN`, `ACPI_TRANSITION` as a hardware reset.
-- BUILDSPEC §6 now lists no planned candidates; pick the next feature with the user.
+## Next Steps
+- Push `main` + tag `v0.8.0` (needs user confirmation), then publish GitHub Release via `gh-bsommers release create v0.8.0` and confirm GitHub Pages shows v0.8.0.
+- BUILDSPEC §6 lists no planned candidates; choose the next feature with the user.
 
 ## Verification Command
 ```bash

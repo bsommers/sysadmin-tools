@@ -36,7 +36,7 @@ class TestDiskHogsSmoke(unittest.TestCase):
         )
         self.assertEqual(r.returncode, 0, msg=r.stderr)
         data = json.loads(r.stdout)
-        self.assertEqual(data["version"], "0.7.0")
+        self.assertEqual(data["version"], "0.8.0")
         for key in ("version", "timestamp", "summary", "top_dirs", "reclaimable_hogs", "vcs_metadata", "largest_files"):
             self.assertIn(key, data)
 
@@ -101,7 +101,7 @@ class TestDiskHogsSmoke(unittest.TestCase):
     def test_version_flag(self) -> None:
         r = subprocess.run([sys.executable, str(SCRIPT), "--version"], capture_output=True, text=True, check=False)
         self.assertEqual(r.returncode, 0, msg=r.stderr)
-        self.assertEqual(r.stdout.strip(), "sys-disk-hogs 0.7.0")
+        self.assertEqual(r.stdout.strip(), "sys-disk-hogs 0.8.0")
 
 
 if __name__ == "__main__":

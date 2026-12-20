@@ -1,4 +1,4 @@
-# Architecture Diagrams — `sysadmin-tools` (v0.7.0)
+# Architecture Diagrams — `sysadmin-tools` (v0.8.0)
 
 Multi-format architecture, execution-flow, state-machine, and storage-isolation diagrams for the `sysadmin-tools` suite (Python 3.10+ stdlib only, zero third-party runtime dependencies).
 

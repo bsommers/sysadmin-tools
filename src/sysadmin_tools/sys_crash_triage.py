@@ -37,7 +37,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 
 # Bounded log read cap (8 MiB) so scanning huge syslog/kern.log files stays fast.
 DEFAULT_MAX_LOG_BYTES = 8 * 1024 * 1024

@@ -25,7 +25,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 
 TCP_STATE_MAP: dict[str, str] = {
     "01": "ESTABLISHED",

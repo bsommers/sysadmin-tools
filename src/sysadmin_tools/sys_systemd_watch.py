@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 from typing import Any, Sequence
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 
 UNIT_SUFFIXES = (".service", ".scope", ".slice")
 DEFAULT_CGROUP_ROOT = "/sys/fs/cgroup"

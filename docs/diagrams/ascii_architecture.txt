@@ -1,5 +1,5 @@
 ================================================================================================
-SYSADMIN-TOOLS v0.7.0 -- ASCII ARCHITECTURE & PIPELINE SCHEMATICS
+SYSADMIN-TOOLS v0.8.0 -- ASCII ARCHITECTURE & PIPELINE SCHEMATICS
 Zero third-party dependencies | Python 3.10+ stdlib only | Direct /proc & /sys hot paths
 ================================================================================================
 

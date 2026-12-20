@@ -237,7 +237,7 @@ class TestCLISmoke(unittest.TestCase):
             self.assertEqual(r_diff.returncode, 0, msg=r_diff.stderr)
             data = json.loads(r_diff.stdout)
             self.assertEqual(data["mode"], "diff_log")
-            self.assertEqual(data["version"], "0.7.0")
+            self.assertEqual(data["version"], "0.8.0")
             self.assertEqual(data["summary"]["snapshot_count"], 2)
             self.assertEqual(data["summary"]["corrupt_line_count"], 0)
             self.assertIn(
@@ -290,7 +290,7 @@ class TestCLISmoke(unittest.TestCase):
             self.assertEqual(r_diff.returncode, 0, msg=r_diff.stderr)
             data = json.loads(r_diff.stdout)
             self.assertEqual(data["mode"], "diff_log")
-            self.assertEqual(data["version"], "0.7.0")
+            self.assertEqual(data["version"], "0.8.0")
             self.assertEqual(data["source_tool"], "sys-investigate")
             self.assertEqual(len(data["matched_files"]), 2)
             self.assertEqual(data["summary"]["snapshot_count"], 2)

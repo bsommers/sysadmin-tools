@@ -6,11 +6,11 @@
 
 <br />
 
-![Version](https://img.shields.io/badge/version-v0.7.0-00e5ff?style=for-the-badge&labelColor=050811)
+![Version](https://img.shields.io/badge/version-v0.8.0-00e5ff?style=for-the-badge&labelColor=050811)
 ![Python](https://img.shields.io/badge/python-3.10%2B-38bdf8?style=for-the-badge&labelColor=050811)
 ![Dependencies](https://img.shields.io/badge/runtime%20deps-0%20stdlib%20only-00ff9d?style=for-the-badge&labelColor=050811)
 ![CLIs](https://img.shields.io/badge/standalone%20CLIs-8-0284c7?style=for-the-badge&labelColor=050811)
-![Tests](https://img.shields.io/badge/tests-224%20passing-00ff9d?style=for-the-badge&labelColor=050811)
+![Tests](https://img.shields.io/badge/tests-227%20passing-00ff9d?style=for-the-badge&labelColor=050811)
 
 **Zero-dependency Linux sysadmin investigation, CPU workload triage, I/O serialization, memory/disk/network/systemd auditing, and post-crash forensics CLIs — engineered to stay responsive when disks are 99%+ saturated.**
 
@@ -140,7 +140,7 @@ Ready-to-install user systemd sampler templates (`sys-investigate-sampler`, `sys
 | [**Diagrams Catalog**](docs/diagrams/README.md) | Multi-format ASCII, Mermaid (`.mmd`), and native draw.io (`.drawio`) schematics |
 | [**As-Built Buildspec**](docs/BUILDSPEC.md) | Authoritative module contracts, invariants, and verified test baselines |
 | [**Engineering Notes**](docs/NOTES.md) | Incident archaeology and kernel/procfs gotchas discovered during live testing |
-| [**Changelog**](CHANGELOG.md) | Release history from `v0.1.0` through `v0.7.0` |
+| [**Changelog**](CHANGELOG.md) | Release history from `v0.1.0` through `v0.8.0` |
 
 ---
 

@@ -40,7 +40,7 @@ sys-net-watch --markdown
 | `--append-log PATH` | file path | — | Append report as a compact JSONL line to `PATH` (creates parent dirs automatically). |
 | `--exit-on-issue` | flag | — | Exit with code `3` when verdict status is not `HEALTHY`. |
 | `--verbose` | flag | — | Print effective configuration to `stderr`. |
-| `--version` | flag | — | Print `sys-net-watch 0.7.0` and exit. |
+| `--version` | flag | — | Print `sys-net-watch 0.8.0` and exit. |
 
 ### What Each Section Measures
 
@@ -94,7 +94,7 @@ sys-systemd-watch --markdown
 | `--append-log PATH` | file path | — | Append report as a compact JSONL line to `PATH` (creates parent dirs automatically). |
 | `--exit-on-issue` | flag | — | Exit with code `3` when verdict status is not `HEALTHY`. |
 | `--verbose` | flag | — | Print effective configuration to `stderr`. |
-| `--version` | flag | — | Print `sys-systemd-watch 0.7.0` and exit. |
+| `--version` | flag | — | Print `sys-systemd-watch 0.8.0` and exit. |
 
 ### Verdict Statuses (Priority Order)
 

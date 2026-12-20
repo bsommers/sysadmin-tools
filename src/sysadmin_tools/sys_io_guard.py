@@ -36,7 +36,7 @@ from typing import Any
 # Standalone stdlib-only script: no imports from sysadmin_tools.* so copying to
 # ~/.local/bin/sys-io-guard (on root NVMe) works even if secondary mounts stall.
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 
 EXIT_OK = 0
 EXIT_ERROR = 1
