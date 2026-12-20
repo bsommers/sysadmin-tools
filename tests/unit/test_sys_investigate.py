@@ -1661,6 +1661,104 @@ class TestDiffLog(unittest.TestCase):
             self.assertIn("Units    : worker.service(2)", txt)
             self.assertIn("journal_growth_kibs", txt)
 
+    def test_sys_crash_triage_diff_log_trend_and_offenders(self) -> None:
+        def _crash_snap(
+            ts: str,
+            *,
+            status: str = "CLEAN_REBOOT",
+            is_issue: bool = False,
+            unclean: bool = False,
+            reset_class: str = "NONE",
+            fatal: list[str] | None = None,
+            ue: int = 0,
+            downtime: float = 30.0,
+        ) -> dict[str, object]:
+            return {
+                "version": "0.7.0",
+                "timestamp": ts,
+                "target_boot_index": 0,
+                "verdict": {"status": status, "is_issue": is_issue, "confidence": "HIGH", "summary": "x"},
+                "transition": {"downtime_sec": downtime, "kernel_changed": False},
+                "hardware_reset": {"present": reset_class != "NONE", "reset_class": reset_class},
+                "unclean_evidence": {"is_unclean": unclean},
+                "signatures": {
+                    "fatal": {},
+                    "context": {},
+                    "fatal_categories": fatal or [],
+                    "context_categories": [],
+                },
+                "crash_capture": {"edac": {"available": True, "total_ce": 0, "total_ue": ue}},
+            }
+
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "crash.jsonl"
+            rows = [
+                _crash_snap("2026-12-04T10:00:00+00:00"),
+                _crash_snap("2026-12-05T10:00:00+00:00"),
+                _crash_snap(
+                    "2026-12-06T10:00:00+00:00",
+                    status="UNCLEAN_HARD_RESET",
+                    is_issue=True,
+                    unclean=True,
+                    reset_class="CF9_FULL_RESET",
+                    fatal=["gpu_fault"],
+                    downtime=120.0,
+                ),
+                _crash_snap(
+                    "2026-12-07T10:00:00+00:00",
+                    status="UNCLEAN_HARD_RESET",
+                    is_issue=True,
+                    unclean=True,
+                    reset_class="CF9_FULL_RESET",
+                    fatal=["gpu_fault"],
+                    ue=2,
+                    downtime=300.0,
+                ),
+            ]
+            p.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+            rep = si.diff_jsonl_logs(p)
+            self.assertEqual(rep["source_tool"], "sys-crash-triage")
+            self.assertEqual(rep["verdict"]["status"], "DEGRADING")
+            self.assertTrue(rep["verdict"]["is_issue"])
+            reasons = " ".join(rep["verdict"]["reasons"])
+            self.assertIn("unclean-reboot share rose", reasons)
+            self.assertIn("avg fatal signature categories rose", reasons)
+            self.assertIn("avg EDAC uncorrectable errors rose", reasons)
+            self.assertEqual(rep["summary"]["peaks"]["downtime_sec"]["value"], 300.0)
+            off = rep["recurring_offenders"]
+            self.assertEqual(off["crash_fatal_categories"], [{"category": "gpu_fault", "snapshots": 2}])
+            self.assertEqual(off["crash_reset_classes"], [{"reset_class": "CF9_FULL_RESET", "snapshots": 2}])
+            txt = si.render_diff_text(rep)
+            self.assertIn("Source    : sys-crash-triage", txt)
+            self.assertIn("Fatal-Sig: gpu_fault(2)", txt)
+            self.assertIn("Resets   : CF9_FULL_RESET(2)", txt)
+            self.assertIn("unclean_pct", txt)
+            self.assertIn("## Observed Peaks", si.render_diff_text(rep, markdown=True))
+
+    def test_sys_crash_triage_diff_log_single_clean_boot_and_mixed_baseline(self) -> None:
+        clean = {
+            "timestamp": "2026-12-04T10:00:00+00:00",
+            "verdict": {"status": "CLEAN_REBOOT", "is_issue": False},
+            "transition": {"downtime_sec": None, "kernel_changed": True},
+            "hardware_reset": {"reset_class": "SOFTWARE_SHUTDOWN"},
+            "unclean_evidence": {"is_unclean": False},
+            "signatures": {"fatal_categories": [], "context_categories": ["x"]},
+        }
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "crash.jsonl"
+            p.write_text(json.dumps(clean) + "\n", encoding="utf-8")
+            rep = si.diff_jsonl_logs(p)
+            self.assertEqual(rep["source_tool"], "sys-crash-triage")
+            self.assertEqual(rep["verdict"]["status"], "SINGLE_SNAPSHOT_HEALTHY")
+            self.assertEqual(rep["summary"]["peaks"]["hw_reset_pct"]["value"], 0.0)
+            self.assertEqual(rep["summary"]["peaks"]["kernel_change_pct"]["value"], 100.0)
+            self.assertEqual(rep["summary"]["peaks"]["downtime_sec"]["value"], 0.0)
+
+    def test_crash_triage_records_not_misdetected_as_other_tools(self) -> None:
+        rec = {"verdict": {"status": "CLEAN_REBOOT"}, "transition": {}, "hardware_reset": {}, "unclean_evidence": {}}
+        self.assertEqual(si._detect_log_source_tool([rec]), "sys-crash-triage")
+        self.assertEqual(si._detect_log_source_tool([rec, {"workloads": []}]), "mixed")
+
     def test_append_jsonl_log_rotation_and_glob_diff(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             log_path = Path(td) / "investigate.jsonl"

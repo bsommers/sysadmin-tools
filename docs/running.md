@@ -293,7 +293,7 @@ sys-cpu-triage [--interval SEC] [--top N] [--min-cpu PCT]
 - **Plain text (default):** Compact, aligned terminal report tailored for rapid visual scanning during incidents.
 - **Markdown (`--markdown`):** Structured headings and bullet/table output ready to paste directly into incident tickets, PRs, or post-mortems (`sys-investigate`, `sys-mem-watch`, `sys-disk-hogs`, `sys-crash-triage`, `sys-net-watch`, `sys-systemd-watch`, `sys-cpu-triage`).
 - **Deterministic JSON (`--json`):** Pretty-printed with `indent=2, sort_keys=True` for reliable diffing, snapshot testing, and `jq` pipelines.
-- **JSONL telemetry (`--append-log PATH` & `--diff-log PATH`):** Appends one JSON object per line to `PATH` (creating parent directories as needed) while still emitting the selected `stdout` format across all 6 telemetry CLIs (`sys-investigate`, `sys-mem-watch`, `sys-crash-triage`, `sys-net-watch`, `sys-systemd-watch`, `sys-cpu-triage`), and compares/diffs historical JSONL snapshots (single files, chronologically sorted globs, and `sys-mem-watch` logs) offline via `sys-investigate --diff-log PATH`.
+- **JSONL telemetry (`--append-log PATH` & `--diff-log PATH`):** Appends one JSON object per line to `PATH` (creating parent directories as needed) while still emitting the selected `stdout` format across all 6 telemetry CLIs (`sys-investigate`, `sys-mem-watch`, `sys-crash-triage`, `sys-net-watch`, `sys-systemd-watch`, `sys-cpu-triage`), and compares/diffs historical JSONL snapshots (single files, chronologically sorted globs, `sys-mem-watch`, and `sys-crash-triage` boot-history logs) offline via `sys-investigate --diff-log PATH`.
 
 ## 6. Unified Exit Code Reference
 

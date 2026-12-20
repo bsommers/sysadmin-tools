@@ -1384,6 +1384,16 @@ _SYSTEMD_DIFF_METRICS: tuple[tuple[str, int], ...] = (
     ("journal_growth_kibs", 2),
     ("journal_total_mib", 2),
 )
+_CRASH_DIFF_METRICS: tuple[tuple[str, int], ...] = (
+    ("unclean_pct", 1),
+    ("hw_reset_pct", 1),
+    ("fatal_categories", 1),
+    ("context_categories", 1),
+    ("kernel_change_pct", 1),
+    ("downtime_sec", 1),
+    ("edac_ce", 1),
+    ("edac_ue", 1),
+)
 
 
 def _metrics_for_source(source_tool: str) -> tuple[tuple[str, int], ...]:
@@ -1393,6 +1403,8 @@ def _metrics_for_source(source_tool: str) -> tuple[tuple[str, int], ...]:
         return _NET_DIFF_METRICS
     if source_tool == "sys-systemd-watch":
         return _SYSTEMD_DIFF_METRICS
+    if source_tool == "sys-crash-triage":
+        return _CRASH_DIFF_METRICS
     return _DIFF_METRICS
 
 
@@ -1481,6 +1493,8 @@ def _detect_log_source_tool(snapshots: list[dict[str, Any]]) -> str:
     """Detect the telemetry CLI that generated JSONL snapshots, or 'mixed'."""
     if not snapshots:
         return "mixed"
+    if all("transition" in s and "hardware_reset" in s and "unclean_evidence" in s for s in snapshots):
+        return "sys-crash-triage"
     if all("workloads" in s for s in snapshots):
         return "sys-cpu-triage"
     if all("interfaces_summary" in s and "snmp" in s and "softnet" in s for s in snapshots):
@@ -1650,6 +1664,25 @@ def _extract_snapshot_metrics(rep: dict[str, Any]) -> dict[str, Any]:
     journal_growth_kibs = round(_safe_float(journal_node.get("growth_rate_kibs")), 2)
     journal_total_mib = round(_safe_float(journal_node.get("total_mib")), 2)
 
+    # sys-crash-triage metrics (boot-history records)
+    crash_unclean = rep.get("unclean_evidence") if isinstance(rep.get("unclean_evidence"), dict) else {}
+    crash_hw = rep.get("hardware_reset") if isinstance(rep.get("hardware_reset"), dict) else {}
+    crash_sigs = rep.get("signatures") if isinstance(rep.get("signatures"), dict) else {}
+    crash_trans = rep.get("transition") if isinstance(rep.get("transition"), dict) else {}
+    crash_cap = rep.get("crash_capture") if isinstance(rep.get("crash_capture"), dict) else {}
+    crash_edac = crash_cap.get("edac") if isinstance(crash_cap.get("edac"), dict) else {}
+    unclean_pct = 100.0 if crash_unclean.get("is_unclean") is True else 0.0
+    hw_reset_class = str(crash_hw.get("reset_class") or "NONE")
+    hw_reset_pct = 100.0 if hw_reset_class not in ("NONE", "SOFTWARE_SHUTDOWN", "ACPI_TRANSITION") else 0.0
+    fatal_cats = crash_sigs.get("fatal_categories")
+    fatal_categories = float(len(fatal_cats)) if isinstance(fatal_cats, list) else 0.0
+    context_cats = crash_sigs.get("context_categories")
+    context_categories = float(len(context_cats)) if isinstance(context_cats, list) else 0.0
+    kernel_change_pct = 100.0 if crash_trans.get("kernel_changed") is True else 0.0
+    downtime_sec = round(max(0.0, _safe_float(crash_trans.get("downtime_sec"))), 1)
+    edac_ce = round(_safe_float(crash_edac.get("total_ce")), 1)
+    edac_ue = round(_safe_float(crash_edac.get("total_ue")), 1)
+
     ts = str(rep.get("timestamp") or "")
     return {
         "timestamp": ts,
@@ -1699,6 +1732,14 @@ def _extract_snapshot_metrics(rep: dict[str, Any]) -> dict[str, Any]:
         "max_unit_io_mibs": max_unit_io_mibs,
         "journal_growth_kibs": journal_growth_kibs,
         "journal_total_mib": journal_total_mib,
+        "unclean_pct": unclean_pct,
+        "hw_reset_pct": hw_reset_pct,
+        "fatal_categories": fatal_categories,
+        "context_categories": context_categories,
+        "kernel_change_pct": kernel_change_pct,
+        "downtime_sec": downtime_sec,
+        "edac_ce": edac_ce,
+        "edac_ue": edac_ue,
         "per_disk": per_disk,
         "max_nvme_temp_c": max_nvme_temp,
         "max_nvme_ctrl": max_nvme_ctrl,
@@ -1761,7 +1802,7 @@ def _summarize_extracted_log(
         return res
 
     metrics = _metrics_for_source(source_tool)
-    if source_tool == "sys-net-watch":
+    if source_tool in ("sys-net-watch", "sys-crash-triage"):
         peaks = {key: _peak_max(key) for key, _ in metrics}
     elif source_tool == "sys-systemd-watch":
         peaks = {key: _peak_max(key) for key, _ in metrics}
@@ -1874,8 +1915,17 @@ def _collect_recurring_offenders(snapshots: list[dict[str, Any]], top_n: int = 1
     cpu_workloads: Counter[str] = Counter()
     net_ifaces: Counter[str] = Counter()
     systemd_units: Counter[str] = Counter()
+    crash_fatal: Counter[str] = Counter()
+    crash_resets: Counter[str] = Counter()
 
     for rep in snapshots:
+        sigs = rep.get("signatures")
+        if isinstance(sigs, dict) and isinstance(sigs.get("fatal_categories"), list):
+            for cat in sigs["fatal_categories"]:
+                crash_fatal[str(cat)] += 1
+        hw = rep.get("hardware_reset")
+        if isinstance(hw, dict) and hw.get("reset_class") not in (None, "NONE"):
+            crash_resets[str(hw["reset_class"])] += 1
         wchans = rep.get("d_state_wchans")
         if isinstance(wchans, dict):
             for k, v in wchans.items():
@@ -1931,6 +1981,8 @@ def _collect_recurring_offenders(snapshots: list[dict[str, Any]], top_n: int = 1
         "cpu_workloads": [{"workload": w, "snapshots": n} for w, n in cpu_workloads.most_common(top_n)],
         "net_ifaces": [{"iface": i, "snapshots": n} for i, n in net_ifaces.most_common(top_n)],
         "systemd_units": [{"unit": u, "snapshots": n} for u, n in systemd_units.most_common(top_n)],
+        "crash_fatal_categories": [{"category": c, "snapshots": n} for c, n in crash_fatal.most_common(top_n)],
+        "crash_reset_classes": [{"reset_class": c, "snapshots": n} for c, n in crash_resets.most_common(top_n)],
     }
 
 
@@ -1992,6 +2044,17 @@ def classify_log_trend(
             degradation_signals.append(f"avg CLOSE_WAIT sockets rose {d['before']:.1f} -> {d['after']:.1f}")
         if (d := avg_deltas["udp_rcvbuf_errors"])["delta"] >= 5.0 and d["after"] >= 5.0:
             degradation_signals.append(f"avg UDP rcvbuf errors rose {d['before']:.1f} -> {d['after']:.1f}")
+    elif source_tool == "sys-crash-triage":
+        if (d := avg_deltas["unclean_pct"])["delta"] >= 25.0 and d["after"] >= 50.0:
+            degradation_signals.append(f"unclean-reboot share rose {d['before']:.1f}% -> {d['after']:.1f}%")
+        if (d := avg_deltas["hw_reset_pct"])["delta"] >= 25.0 and d["after"] >= 50.0:
+            degradation_signals.append(f"hardware-reset share rose {d['before']:.1f}% -> {d['after']:.1f}%")
+        if (d := avg_deltas["fatal_categories"])["delta"] >= 0.5 and d["after"] >= 1.0:
+            degradation_signals.append(f"avg fatal signature categories rose {d['before']:.1f} -> {d['after']:.1f}")
+        if (d := avg_deltas["edac_ue"])["delta"] >= 1.0 and d["after"] >= 1.0:
+            degradation_signals.append(f"avg EDAC uncorrectable errors rose {d['before']:.1f} -> {d['after']:.1f}")
+        if (d := avg_deltas["edac_ce"])["delta"] >= 10.0 and d["after"] >= 10.0:
+            degradation_signals.append(f"avg EDAC correctable errors rose {d['before']:.1f} -> {d['after']:.1f}")
     elif source_tool == "sys-systemd-watch":
         if (d := avg_deltas["units_mem_pressure"])["delta"] >= 1.0 and d["after"] >= 1.0:
             degradation_signals.append(f"avg units under memory pressure rose {d['before']:.1f} -> {d['after']:.1f}")
@@ -2080,6 +2143,18 @@ def classify_log_trend(
                 f"drops={peaks['net_drops']['value']:.0f}, "
                 f"retrans={peaks['tcp_retrans_rate_pct']['value']:.2f}%."
             )
+    elif source_tool == "sys-crash-triage":
+        if (
+            peaks["unclean_pct"]["value"] > 0
+            or peaks["fatal_categories"]["value"] > 0
+            or peaks["edac_ue"]["value"] > 0
+        ):
+            reasons.append(
+                f"Observed peaks: unclean={peaks['unclean_pct']['value']:.0f}%, "
+                f"fatal_categories={peaks['fatal_categories']['value']:.0f}, "
+                f"edac_ue={peaks['edac_ue']['value']:.0f}, "
+                f"max_downtime={peaks['downtime_sec']['value']:.0f}s."
+            )
     elif source_tool == "sys-systemd-watch":
         if (
             peaks["max_unit_throttled_pct"]["value"] >= 20.0
@@ -2104,6 +2179,10 @@ def classify_log_trend(
             recommendations.append(
                 "Network health is degrading across the sampled log; inspect interface drops/link errors, TCP retransmits, and socket queues."
             )
+        elif source_tool == "sys-crash-triage":
+            recommendations.append(
+                "Reboot/crash history is degrading across the logged boots; review recurring fatal signatures and reset classes, enable kdump/rasdaemon, and check PSU, thermals, and BIOS stability."
+            )
         elif source_tool == "sys-systemd-watch":
             recommendations.append(
                 "Systemd cgroup health is degrading across the sampled log; inspect flagged units, CPU throttling, memory pressure, and journal bursts."
@@ -2116,6 +2195,10 @@ def classify_log_trend(
         if source_tool == "sys-net-watch":
             recommendations.append(
                 "Network faults persisted across both baseline and recent windows; inspect recurring interfaces, softnet drops, and peer connectivity."
+            )
+        elif source_tool == "sys-crash-triage":
+            recommendations.append(
+                "Unclean reboots or crash signatures persisted across both windows; correlate recurring reset classes with hardware (PSU, thermals, RAM/EXPO) and kernel changes."
             )
         elif source_tool == "sys-systemd-watch":
             recommendations.append(
@@ -2366,6 +2449,17 @@ def render_diff_text(rep: dict[str, Any], markdown: bool = False) -> str:
             f"ESTAB={peaks['tcp_estab']['value']:.0f} | CLOSE_WAIT={peaks['tcp_close_wait']['value']:.0f} | "
             f"TCP Queue={peaks['tcp_queue_kib']['value']:.1f} KiB | UDP RcvErr={peaks['udp_rcvbuf_errors']['value']:.0f}"
         )
+    elif src_tool == "sys-crash-triage":
+        lines.append(
+            f"Unclean={peaks['unclean_pct']['value']:.0f}% | HWReset={peaks['hw_reset_pct']['value']:.0f}% | "
+            f"FatalCategories={peaks['fatal_categories']['value']:.0f} | "
+            f"ContextCategories={peaks['context_categories']['value']:.0f} | "
+            f"KernelChange={peaks['kernel_change_pct']['value']:.0f}%"
+        )
+        lines.append(
+            f"MaxDowntime={peaks['downtime_sec']['value']:.0f}s | "
+            f"EDAC CE={peaks['edac_ce']['value']:.0f} | EDAC UE={peaks['edac_ue']['value']:.0f}"
+        )
     elif src_tool == "sys-systemd-watch":
         lines.append(
             f"MemPressUnits={peaks['units_mem_pressure']['value']:.0f} | "
@@ -2450,6 +2544,8 @@ def render_diff_text(rep: dict[str, Any], markdown: bool = False) -> str:
     cpu_workloads = off.get("cpu_workloads") or []
     net_ifaces = off.get("net_ifaces") or []
     systemd_units = off.get("systemd_units") or []
+    crash_fatal = off.get("crash_fatal_categories") or []
+    crash_resets = off.get("crash_reset_classes") or []
     if (
         off["d_state_wchans"]
         or off["d_state_comms"]
@@ -2460,6 +2556,8 @@ def render_diff_text(rep: dict[str, Any], markdown: bool = False) -> str:
         or cpu_workloads
         or net_ifaces
         or systemd_units
+        or crash_fatal
+        or crash_resets
     ):
         lines.append(h("Recurring Offenders"))
         if off["d_state_wchans"]:
@@ -2480,6 +2578,10 @@ def render_diff_text(rep: dict[str, Any], markdown: bool = False) -> str:
             lines.append("Net-Iface: " + ", ".join(f"{x['iface']}({x['snapshots']})" for x in net_ifaces[:8]))
         if systemd_units:
             lines.append("Units    : " + ", ".join(f"{x['unit']}({x['snapshots']})" for x in systemd_units[:8]))
+        if crash_fatal:
+            lines.append("Fatal-Sig: " + ", ".join(f"{x['category']}({x['snapshots']})" for x in crash_fatal[:8]))
+        if crash_resets:
+            lines.append("Resets   : " + ", ".join(f"{x['reset_class']}({x['snapshots']})" for x in crash_resets[:8]))
         lines.append("")
 
     lines.append(h("Recommendations"))
@@ -3278,8 +3380,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "Summarize trends and diff snapshots in an --append-log JSONL file or glob pattern "
-            "(supports sys-investigate, sys-mem-watch, sys-cpu-triage, sys-net-watch, and "
-            "sys-systemd-watch JSONL logs; offline mode)"
+            "(supports sys-investigate, sys-mem-watch, sys-cpu-triage, sys-net-watch, "
+            "sys-systemd-watch, and sys-crash-triage JSONL logs; offline mode)"
         ),
     )
     p.add_argument(

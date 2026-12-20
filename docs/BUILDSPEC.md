@@ -106,4 +106,4 @@ Verified counts (2026-12-19): `syntax` PASS, `unit` PASS (188 tests), `smoke` PA
 ## 6. Future Expansion Candidates
 
 All v0.7.0 items (`cutime`+`cstime` fork-storm detection, `sys-investigate --diff-log` parity across `sys-cpu-triage`, `sys-net-watch`, and `sys-systemd-watch`, and `--log-max-mib` / `--log-keep` JSONL log rotation across all 6 `--append-log` CLIs and systemd sampler templates) are implemented and verified. Potential future extensions:
-- Optional `sys-investigate --diff-log` summary support for `sys-crash-triage` boot-history JSONL records.
+- (none currently planned; `sys-investigate --diff-log` support for `sys-crash-triage` boot-history JSONL records is implemented under `[Unreleased]`.)
