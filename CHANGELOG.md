@@ -4,6 +4,11 @@ All notable changes to `sysadmin-tools` are documented in this file.
 
 The format adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **`contrib/spatialite`**: optional `ncdu`-style disk-usage drill-down TUI with a squarified treemap view and command palette. Lives under `contrib/` because it needs third-party `textual` and `rich`; the core CLIs remain stdlib-only and `verify.sh` does not cover it.
+
 ## [v0.8.0] - 2026-12-19
 
 ### Added
