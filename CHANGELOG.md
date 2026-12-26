@@ -7,7 +7,7 @@ The format adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 ## [Unreleased]
 
 ### Added
-- **`contrib/spatialite`**: optional `ncdu`-style disk-usage drill-down TUI with a squarified treemap view and command palette. Lives under `contrib/` because it needs third-party `textual` and `rich`; the core CLIs remain stdlib-only and `verify.sh` does not cover it.
+- **`contrib/spatialite`**: optional `ncdu`-style disk-usage drill-down TUI with a squarified treemap view and command palette. Lives under `contrib/` because it needs third-party `textual` and `rich`; the core CLIs remain stdlib-only and `verify.sh` does not cover the TUI. Includes a `-x` / `--one-file-system` option (like `du -x`) and a stdlib-only, unit-tested scanning core (`fsscan.py`).
 
 ## [v0.8.0] - 2026-12-19
 

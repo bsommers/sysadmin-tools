@@ -13,8 +13,10 @@ pip install textual rich
 ## Usage
 
 ```bash
-python3 contrib/spatialite/spatialite.py [path]
+python3 contrib/spatialite/spatialite.py [-x] [path]
 ```
+
+`-x` / `--one-file-system` never descends into other filesystems (like `du -x`), so stalled secondary mounts are not touched. The stdlib-only scanning core lives in `fsscan.py` and is unit-tested (`tests/unit/test_spatialite_fsscan.py`); the TUI itself still needs `textual` and `rich`.
 
 ## Keys
 

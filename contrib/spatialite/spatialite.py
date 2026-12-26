@@ -2,7 +2,7 @@
 """spatialite — ncdu-style space-usage drill-down TUI with a treemap view, built on Textual.
 
 Run:
-    python spatialite.py [path]
+    python spatialite.py [-x] [path]
 
 Keys (list view):
     ↑/↓            move selection
@@ -35,6 +35,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from math import inf
 
+from fsscan import BLOCK, Node, dir_size, fmt, scan_dir  # noqa: F401
 from rich.text import Text
 from textual import work
 from textual.app import App, ComposeResult
@@ -45,7 +46,6 @@ from textual.widget import Widget
 from textual.widgets import Footer, Header, Input, ListItem, ListView, Static
 
 BARW_MAX = 24      # max width of the usage bar in cells
-BLOCK = 512        # 512-byte block accounting, matching du(1)
 
 # Treemap palette: subdued, easy to contrast (ncdu-like).
 TREEMAP_COLORS = (
@@ -61,66 +61,6 @@ TREEMAP_BG = "#10151C"    # background for unpainted cells
 # ---------------------------------------------------------------------------
 # filesystem
 # ---------------------------------------------------------------------------
-
-def fmt(n: float) -> str:
-    """Human readable byte count."""
-    if n < 1024:
-        return f"{int(n)} B"
-    n = float(n)
-    for unit in ("K", "M", "G", "T", "P"):
-        n /= 1024
-        if n < 1024 or unit == "P":
-            return f"{n:.1f} {unit}"
-    return f"{n:.1f} P"
-
-
-def dir_size(path: str) -> int:
-    """Directory tree size, du-style (does not follow symlinks)."""
-    total = 0
-    for root, _dirs, files in os.walk(path, onerror=lambda e: None):
-        for name in files:
-            try:
-                st = os.lstat(os.path.join(root, name))
-            except OSError:
-                continue
-            total += st.st_blocks * BLOCK
-    return total
-
-
-@dataclass
-class Node:
-    name: str
-    size: int
-    is_dir: bool
-    path: str
-
-
-def scan_dir(path: str, hide_hidden: bool) -> tuple[list[Node], int]:
-    """One level of a directory: entries sorted big-first plus the level total."""
-    nodes: list[Node] = []
-    total = 0
-    try:
-        entries = list(os.scandir(path))
-    except OSError:
-        return [], 0
-    for entry in entries:
-        name = entry.name
-        if hide_hidden and name.startswith("."):
-            continue
-        is_dir = False
-        try:
-            if entry.is_dir(follow_symlinks=False):
-                is_dir = True
-                size = dir_size(entry.path)
-            else:
-                size = entry.stat(follow_symlinks=False).st_blocks * BLOCK
-        except OSError:
-            continue
-        nodes.append(Node(name, size, is_dir, entry.path))
-        total += size
-    nodes.sort(key=lambda n: (-n.size, n.name.lower()))
-    return nodes, total
-
 
 # ---------------------------------------------------------------------------
 # squarified treemap layout
@@ -584,13 +524,14 @@ class MainScreen(Screen):
 class SpatialiteApp(App):
     """Drill-down space usage: list + treemap + command palette."""
 
-    def __init__(self, root: str | None = None) -> None:
+    def __init__(self, root: str | None = None, one_fs: bool = False) -> None:
         super().__init__()
         self.root_path = os.path.abspath(root or os.getcwd())
         if not os.path.isdir(self.root_path):
             raise SystemExit(f"not a directory: {self.root_path}")
         self.current = self.root_path
         self.hide_hidden = False
+        self.one_fs = one_fs
         self.view = "list"
         self.nodes: list[Node] = []
         self.total = 0
@@ -690,7 +631,7 @@ class SpatialiteApp(App):
         hit = self.cache.get(path)
         if hit is None:
             self.set_status(f"scanning {path}…")
-            nodes, total = await asyncio.to_thread(scan_dir, path, self.hide_hidden)
+            nodes, total = await asyncio.to_thread(scan_dir, path, self.hide_hidden, self.one_fs)
             self.cache[path] = (nodes, total)
         else:
             nodes, total = hit
@@ -800,9 +741,15 @@ class SpatialiteApp(App):
 
 
 def main() -> None:
-    path = sys.argv[1] if len(sys.argv) > 1 else None
+    import argparse
+
+    ap = argparse.ArgumentParser(description="ncdu-style disk-usage TUI")
+    ap.add_argument("path", nargs="?", default=None)
+    ap.add_argument("-x", "--one-file-system", action="store_true",
+                    help="do not cross filesystem boundaries (like du -x)")
+    args = ap.parse_args()
     try:
-        SpatialiteApp(path).run()
+        SpatialiteApp(args.path, one_fs=args.one_file_system).run()
     except SystemExit as exc:
         if exc.code:
             raise
