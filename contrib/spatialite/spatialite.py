@@ -35,11 +35,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from math import inf
 
+from treemap_layout import squarify
 from fsscan import BLOCK, Node, dir_size, fmt, scan_dir  # noqa: F401
 from rich.text import Text
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
+from textual.containers import Vertical
 from textual.events import MouseDown, MouseMove
 from textual.screen import ModalScreen, Screen
 from textual.widget import Widget
@@ -65,81 +67,6 @@ TREEMAP_BG = "#10151C"    # background for unpainted cells
 # ---------------------------------------------------------------------------
 # squarified treemap layout
 # ---------------------------------------------------------------------------
-
-def squarify(values: list[float], W: float, H: float) -> list[tuple[float, float, float, float]]:
-    """Classic squarified treemap.
-
-    `values` (biggest first, any units) are tiled to completely cover a
-    W × H area.  Returns (x, y, w, h) rectangles in the same area space,
-    in input order.
-    """
-    n = len(values)
-    if n == 0 or W <= 0 or H <= 0:
-        return []
-
-    # normalise to a unit square so the maths is area-based
-    raw_total = sum(values) or 1.0
-    floor = raw_total * 0.0005  # zero-sized entries still get a sliver
-    vals = [max(v, floor) for v in values]
-    total = sum(vals)
-    vals = [v / total for v in vals]
-
-    x = y = 0.0
-    w, h = float(W), float(H)
-    row: list[float] = []
-    rects: list[tuple[float, float, float, float]] = []
-
-    def worst(row: list[float], side: float) -> float:
-        s = sum(row)
-        if s <= 0 or side <= 0:
-            return inf
-        hi, lo = max(row), min(row)
-        if lo <= 0:
-            return inf
-        return max((side * side * hi) / (s * s), (s * s) / (side * side * lo))
-
-    def commit() -> None:
-        nonlocal x, y, w, h, row
-        s = sum(row)
-        if s <= 0 or not row:
-            row = []
-            return
-        if w < h:
-            # strip on the left
-            ww = s / h if h > 0 else 0
-            off = 0.0
-            for v in row:
-                hh = v / ww if ww > 0 else 0
-                rects.append((x, y + off, ww, hh))
-                off += hh
-            x += ww
-            w -= ww
-        else:
-            # tall strip on top
-            hh = s / w if w > 0 else 0
-            off = 0.0
-            for v in row:
-                ww = v / hh if hh > 0 else 0
-                rects.append((x + off, y, ww, hh))
-                off += ww
-            y += hh
-            h -= hh
-        row = []
-
-    i = 0
-    while i < n:
-        side = min(w, h)
-        if side <= 0:
-            break
-        if not row or worst(row + [vals[i]], side) <= worst(row, side):
-            row.append(vals[i])
-            i += 1
-        else:
-            commit()
-    if row:
-        commit()
-    return [(rx / W, ry / H, rw / W, rh / H) for rx, ry, rw, rh in rects]
-
 
 # ---------------------------------------------------------------------------
 # treemap widget
@@ -202,10 +129,13 @@ class TreemapWidget(Widget):
 
     def _style_for(self, i: int) -> str:
         if self.nodes[i].path == self.selected:
-            return f"bold,{TREEMAP_SELF},on {TREEMAP_SEL}"
+            return f"bold {TREEMAP_SELF} on {TREEMAP_SEL}"
         count = len(self.nodes)
-        idx = 0 if i == count - 1 else i % (count - 1)
-        return f"{TREEMAP_TXT},on {TREEMAP_COLORS[idx]}"
+        # last block gets colour 0 so it never matches the first one
+        idx = 0 if i == count - 1 else i % len(TREEMAP_COLORS)
+        if count > 1 and i == count - 2 and idx == 0:
+            idx = 1
+        return f"{TREEMAP_TXT} on {TREEMAP_COLORS[idx]}"
 
     def render(self) -> Text:
         W = max(8, self.size.width)
@@ -214,7 +144,7 @@ class TreemapWidget(Widget):
         if not self.nodes:
             empty = "  (empty)".ljust(W)
             for _ in range(H):
-                text.append(empty, style=f"dim, on {TREEMAP_BG}")
+                text.append(empty, style=f"dim on {TREEMAP_BG}")
                 text.append("\n")
             return text
 
@@ -248,7 +178,7 @@ class TreemapWidget(Widget):
             for xx in range(W):
                 i = owner[yy][xx]
                 if i < 0:
-                    ch, style = " ", f"dim, on {TREEMAP_BG}"
+                    ch, style = " ", f"dim on {TREEMAP_BG}"
                 else:
                     rx, ry, _rw, _rh = rects[i]
                     ldx = xx - int(rx * W)
@@ -267,7 +197,7 @@ class TreemapWidget(Widget):
                 text.append(chunk, style=style)
                 painted += len(chunk)
             if painted < W:
-                text.append(" " * (W - painted), style=f"dim, on {TREEMAP_BG}")
+                text.append(" " * (W - painted), style=f"dim on {TREEMAP_BG}")
             text.append("\n")
         return text
 
@@ -365,13 +295,13 @@ class PaletteScreen(ModalScreen):
         super().__init__(**kwargs)
 
     def compose(self) -> ComposeResult:
-        with Static(id="pal-panel", layers=True):
+        with Vertical(id="pal-panel"):
             yield Input(placeholder="type to filter commands…", id="pal-input")
             yield Static("", id="pal-list")
             yield Static("↵ run      ↑↓ select      esc close", id="pal-hint")
 
     def on_mount(self) -> None:
-        self._render()
+        self._refresh_list()
         self.query_one("#pal-input", Input).focus()
 
     def _visible(self) -> list[Command]:
@@ -381,7 +311,7 @@ class PaletteScreen(ModalScreen):
         return [c for c in self.commands
                 if q in c.name.lower() or q in c.keywords.lower()]
 
-    def _render(self) -> None:
+    def _refresh_list(self) -> None:
         vis = self._visible()
         if vis and self._index >= len(vis):
             self._index = len(vis) - 1
@@ -397,7 +327,7 @@ class PaletteScreen(ModalScreen):
     def on_input_changed(self, event: Input.Changed) -> None:
         self._query = event.value
         self._index = 0
-        self._render()
+        self._refresh_list()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         vis = self._visible()
@@ -408,13 +338,13 @@ class PaletteScreen(ModalScreen):
         vis = self._visible()
         if vis:
             self._index = (self._index - 1) % len(vis)
-            self._render()
+            self._refresh_list()
 
     def action_move_down(self) -> None:
         vis = self._visible()
         if vis:
             self._index = (self._index + 1) % len(vis)
-            self._render()
+            self._refresh_list()
 
     def action_close(self) -> None:
         self.app.pop_screen()
@@ -459,10 +389,10 @@ class MainScreen(Screen):
 
     BINDINGS = [
         Binding("enter", "open_selected", "Open"),
-        Binding("right", "open_selected", "Open", show=False),
+        Binding("right", "move_right", "Open", show=False),
         Binding("down", "cursor_down", "Down", show=False),
         Binding("up", "cursor_up", "Up", show=False),
-        Binding("left", "up_level", "Parent"),
+        Binding("left", "move_left", "Parent"),
         Binding("escape", "up_level", "Parent", show=False),
         Binding("backspace", "up_level", "Parent", show=False),
         Binding("t", "top", "Top", show=True),
@@ -488,6 +418,19 @@ class MainScreen(Screen):
 
     def action_open_selected(self) -> None:
         self.app.open_selected()
+
+    def action_move_right(self) -> None:
+        # list view: open; treemap view: move the highlight right
+        if self.app.view == "tree":
+            self.app.move_cursor("right")
+        else:
+            self.app.open_selected()
+
+    def action_move_left(self) -> None:
+        if self.app.view == "tree":
+            self.app.move_cursor("left")
+        else:
+            self.app.up_level()
 
     def action_cursor_down(self) -> None:
         self.app.move_cursor("down")
@@ -537,12 +480,13 @@ class SpatialiteApp(App):
         self.total = 0
         self.prefer: str | None = None  # path to pre-select on return (treemap)
         self.cache: dict[str, tuple[list[Node], int]] = {}
+        self.main_screen = MainScreen()
 
-    def compose(self) -> ComposeResult:
-        yield MainScreen()
-
-    def on_mount(self) -> None:
+    async def on_mount(self) -> None:
         self.title = "spatialite"
+        # MainScreen must be pushed as a real screen; yielding it from
+        # compose() leaves it as a zero-size child of the default screen.
+        await self.push_screen(self.main_screen)
         self.scan_start(self.root_path)
 
     # -- helpers ---------------------------------------------------------------
@@ -550,8 +494,8 @@ class SpatialiteApp(App):
     def set_view(self, view: str) -> None:
         view = view if view in ("list", "tree") else "list"
         self.view = view
-        lv = self.query_one(MainScreen).query_one(ListView)
-        tm = self.query_one(MainScreen).query_one("#treemap", TreemapWidget)
+        lv = self.main_screen.query_one(ListView)
+        tm = self.main_screen.query_one("#treemap", TreemapWidget)
         lv.display = "block" if view == "list" else "none"
         tm.display = "block" if view == "tree" else "none"
         self.render_dir(self.current, self.nodes, self.total)
@@ -564,7 +508,7 @@ class SpatialiteApp(App):
     # -- rendering ---------------------------------------------------------------
 
     def set_status(self, text: str) -> None:
-        self.query_one(MainScreen).query_one("#status", Static).update(text)
+        self.main_screen.query_one("#status", Static).update(text)
 
     def status_line(self) -> str:
         parts = [self.current, fmt(self.total), f"{len(self.nodes)} items"]
@@ -604,16 +548,16 @@ class SpatialiteApp(App):
         if self.view == "tree":
             sel = self.prefer
             self.prefer = None
-            tm = self.query_one(MainScreen).query_one("#treemap", TreemapWidget)
+            tm = self.main_screen.query_one("#treemap", TreemapWidget)
             tm.set_nodes(nodes, total, sel)
             return
-        lv = self.query_one(MainScreen).query_one(ListView)
+        lv = self.main_screen.query_one(ListView)
         lv.clear()
         lv.extend(self.build_items(nodes, total, self.size.width))
         lv.call_after_refresh(self.reset_view)
 
     def reset_view(self) -> None:
-        lv = self.query_one(MainScreen).query_one(ListView)
+        lv = self.main_screen.query_one(ListView)
         if self.nodes and not lv.children:
             lv.call_after_refresh(self.reset_view)
             return
@@ -645,12 +589,12 @@ class SpatialiteApp(App):
 
     def open_selected(self) -> None:
         if self.view == "tree":
-            tm = self.query_one(MainScreen).query_one("#treemap", TreemapWidget)
+            tm = self.main_screen.query_one("#treemap", TreemapWidget)
             node = tm.node_at_path(tm.selected or "")
             if node and node.is_dir:
                 self.open_path(node.path)
             return
-        lv = self.query_one(MainScreen).query_one(ListView)
+        lv = self.main_screen.query_one(ListView)
         item = lv.highlighted_child
         if isinstance(item, EntryItem) and item.node.is_dir:
             self.open_path(item.node.path)
@@ -659,7 +603,7 @@ class SpatialiteApp(App):
         if self.view == "tree":
             self.open_level(direction)
             return
-        lv = self.query_one(MainScreen).query_one(ListView)
+        lv = self.main_screen.query_one(ListView)
         if direction == "down":
             lv.action_cursor_down()
             return
@@ -667,7 +611,7 @@ class SpatialiteApp(App):
 
     def open_level(self, direction: str) -> None:
         """Move the treemap highlight to the nearest block in `direction`."""
-        tm = self.query_one(MainScreen).query_one("#treemap", TreemapWidget)
+        tm = self.main_screen.query_one("#treemap", TreemapWidget)
         if not tm.nodes:
             return
         centers = tm.centers()

@@ -6,6 +6,9 @@ The format adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 
 ## [Unreleased]
 
+### Fixed
+- **`contrib/spatialite`**: the TUI was unusable as first committed. `MainScreen` was yielded from `compose()` (zero-size, blank UI) instead of pushed as a screen; the squarified treemap normalised areas to 1 instead of `W×H` (blocks covered ~0.1% of the view) and laid rows along the long side; Rich style strings used commas (render crash); the 8-colour palette overflowed for >9 entries; the command palette's `layers=` kwarg and `_render()` override crashed Textual; and in treemap view ←/→ opened/closed directories instead of moving the highlight. Layout is now in a stdlib `treemap_layout.py` with unit tests, plus a headless Textual smoke test that skips when `textual` is absent.
+
 ### Added
 - **`contrib/spatialite`**: optional `ncdu`-style disk-usage drill-down TUI with a squarified treemap view and command palette. Lives under `contrib/` because it needs third-party `textual` and `rich`; the core CLIs remain stdlib-only and `verify.sh` does not cover the TUI. Includes a `-x` / `--one-file-system` option (like `du -x`) and a stdlib-only, unit-tested scanning core (`fsscan.py`).
 
